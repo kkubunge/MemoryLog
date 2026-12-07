@@ -102,7 +102,7 @@ class MainActivity : ComponentActivity() {
     }
 
     @Suppress("DEPRECATION")
-    private inline fun <reified T> getParcelableExtraCompat(intent: Intent, key: String): T? {
+    private inline fun <reified T : android.os.Parcelable> getParcelableExtraCompat(intent: Intent, key: String): T? {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             intent.getParcelableExtra(key, T::class.java)
         } else {
@@ -111,7 +111,10 @@ class MainActivity : ComponentActivity() {
     }
 
     @Suppress("DEPRECATION")
-    private inline fun <reified T> getParcelableArrayListExtraCompat(intent: Intent, key: String): ArrayList<T>? {
+    private inline fun <reified T : android.os.Parcelable> getParcelableArrayListExtraCompat(
+        intent: Intent,
+        key: String,
+    ): ArrayList<T>? {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             intent.getParcelableArrayListExtra(key, T::class.java)
         } else {
