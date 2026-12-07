@@ -12,7 +12,7 @@
     <header class="topbar">
       <div class="brand">
         <div class="brand-icon">M</div>
-        <div>
+        <div class="brand-text">
           <h1>MemoryLog</h1>
           <p id="syncStatusText" class="status-sub">연결 대기 중</p>
         </div>
@@ -21,20 +21,21 @@
       <div class="topbar-actions">
         <label class="auto-sync-toggle" title="30초마다 자동 동기화">
           <input type="checkbox" id="autoSyncCheckbox" checked />
-          <span>자동 동기화</span>
+          <span>자동</span>
         </label>
-        <button id="syncBtn" class="btn btn-secondary" type="button">↻ 동기화</button>
-        <button id="newMemoBtn" class="btn btn-primary" type="button">+ 새 메모</button>
-        <button id="phoneConnectBtn" class="btn btn-outline" type="button">📱 폰 연결</button>
+        <button id="syncBtn" class="btn btn-secondary btn-sm" type="button">↻ 동기화</button>
+        <button id="newMemoBtn" class="btn btn-primary btn-sm" type="button">+ 새 메모</button>
+        <button id="bookmarkLoginBtn" class="btn btn-outline btn-sm" type="button" title="자동 로그인 북마크 생성">🔖 북마크 로그인</button>
+        <button id="phoneConnectBtn" class="btn btn-outline btn-sm" type="button">📱 폰 연결</button>
         <a
           id="apkDownloadLink"
-          class="btn btn-outline"
+          class="btn btn-outline btn-sm"
           href="https://github.com/kkubunge/MemoryLog/releases/download/latest/MemoryLog-debug.apk"
           target="_blank"
           rel="noopener"
-        >APK 받기</a>
-        <button id="settingsBtn" class="btn btn-ghost" type="button" title="설정">⚙</button>
-        <button id="themeBtn" class="btn btn-ghost" type="button" title="테마 전환">◐</button>
+        >APK</a>
+        <button id="settingsBtn" class="btn btn-ghost btn-sm" type="button" title="설정">⚙</button>
+        <button id="themeBtn" class="btn btn-ghost btn-sm" type="button" title="테마 전환">◐</button>
       </div>
     </header>
 
@@ -63,8 +64,10 @@
       <section class="editor-pane">
         <div id="emptyNotice" class="empty-notice hidden">
           <h2>GitHub 연결 설정이 필요합니다</h2>
-          <p>우측 상단 ⚙ 설정에서 비공개 데이터 저장소(<code>kkubunge/MemoryLog-Data</code>)와 토큰을 입력하세요.</p>
-          <button id="openSettingsFromNotice" class="btn btn-primary" type="button">연결 설정하기</button>
+          <p>우측 상단 ⚙ 설정에서 비공개 데이터 저장소(<code>kkubunge/MemoryLog-Data</code>)와 토큰을 입력하거나, 빠른 설정 코드를 붙여넣으세요.</p>
+          <div class="notice-actions">
+            <button id="openSettingsFromNotice" class="btn btn-primary" type="button">연결 설정하기</button>
+          </div>
         </div>
 
         <div id="editorCard" class="editor-card">
@@ -124,6 +127,14 @@
         <button class="btn btn-ghost btn-sm" data-close="settingsModal">✕</button>
       </div>
       <div class="modal-body">
+        <div class="quick-paste-box">
+          <span class="quick-paste-label">빠른 설정 코드 붙여넣기 (폰 앱에서 복사한 코드)</span>
+          <div class="quick-paste-row">
+            <input id="cfgQuickCode" type="text" placeholder="memorylog://setup?data=..." />
+            <button id="applyQuickCodeBtn" class="btn btn-secondary btn-sm" type="button">적용</button>
+          </div>
+        </div>
+
         <label class="field">
           <span>데이터 저장소 (owner/repo)</span>
           <input id="cfgRepo" type="text" placeholder="kkubunge/MemoryLog-Data" />
@@ -151,19 +162,32 @@
     </div>
   </div>
 
-  <!-- 폰 빠른 연결 모달 -->
+  <!-- 폰 연결 & 북마크 로그인 모달 -->
   <div id="phoneModal" class="modal hidden">
     <div class="modal-card">
       <div class="modal-header">
-        <h3>📱 안드로이드 폰 빠른 연결</h3>
+        <h3>📱 폰 연결 · 🔖 자동 로그인 북마크</h3>
         <button class="btn btn-ghost btn-sm" data-close="phoneModal">✕</button>
       </div>
       <div class="modal-body">
-        <p class="muted">아래 설정 코드를 복사한 뒤, 폰의 MemoryLog 앱 → <strong>동기화·설정 → 코드 붙여넣기</strong>를 누르면 저장소와 토큰이 한 번에 입력됩니다.</p>
-        <textarea id="setupCodeOutput" class="code-box" readonly rows="4"></textarea>
-        <div class="modal-actions-inline">
-          <button id="copySetupCodeBtn" class="btn btn-primary" type="button">설정 코드 복사</button>
-          <a id="openDeepLinkBtn" class="btn btn-outline" href="#">딥링크 열기</a>
+        <div class="section-block">
+          <strong>1. PC 브라우저 자동 로그인 북마크</strong>
+          <p class="muted">브라우저가 재시작 시 쿠키/저장소를 비우더라도, 아래 북마크 주소(또는 주소창 적용 후 <code>Ctrl+D</code>)로 접속하면 즉시 연결됩니다.</p>
+          <input id="bookmarkUrlOutput" class="code-box" readonly />
+          <div class="modal-actions-inline">
+            <button id="applyHashBtn" class="btn btn-secondary btn-sm" type="button">주소창에 적용 (Ctrl+D용)</button>
+            <button id="copyBookmarkUrlBtn" class="btn btn-primary btn-sm" type="button">북마크 URL 복사</button>
+          </div>
+        </div>
+
+        <div class="section-block">
+          <strong>2. 안드로이드 폰 빠른 연결 코드</strong>
+          <p class="muted">폰의 MemoryLog 앱 → <strong>동기화·설정 → 코드 붙여넣기</strong>에 입력하면 바로 연결됩니다.</p>
+          <textarea id="setupCodeOutput" class="code-box" readonly rows="3"></textarea>
+          <div class="modal-actions-inline">
+            <button id="copySetupCodeBtn" class="btn btn-primary btn-sm" type="button">설정 코드 복사</button>
+            <a id="openDeepLinkBtn" class="btn btn-outline btn-sm" href="#">딥링크 열기</a>
+          </div>
         </div>
       </div>
     </div>

@@ -1,28 +1,16 @@
 (() => {
   const STORAGE_KEY = "memorylog_web_settings_v1";
+  const IDB_NAME = "memorylog_web_db";
+  const IDB_STORE = "kv";
   const DEFAULT_REPO = "kkubunge/MemoryLog-Data";
   const DEFAULT_BRANCH = "main";
-
-  const state = {
-    settings: loadSettings(),
-    memos: [],
-    memoShaById: new Map(),
-    imageBlobUrls: new Map(),
-    selectedMemoId: null,
-    filter: "ALL",
-    selectedTag: null,
-    searchQuery: "",
-    keptImages: [],
-    removedImages: [],
-    newImages: [], // { id, fileName, mimeType, sizeBytes, bytes, previewUrl }
-    isSyncing: false,
-  };
 
   const els = {
     syncStatusText: document.getElementById("syncStatusText"),
     autoSyncCheckbox: document.getElementById("autoSyncCheckbox"),
     syncBtn: document.getElementById("syncBtn"),
     newMemoBtn: document.getElementById("newMemoBtn"),
+    bookmarkLoginBtn: document.getElementById("bookmarkLoginBtn"),
     phoneConnectBtn: document.getElementById("phoneConnectBtn"),
     settingsBtn: document.getElementById("settingsBtn"),
     themeBtn: document.getElementById("themeBtn"),
@@ -45,6 +33,8 @@
     imageGallery: document.getElementById("imageGallery"),
     saveMemoBtn: document.getElementById("saveMemoBtn"),
     settingsModal: document.getElementById("settingsModal"),
+    cfgQuickCode: document.getElementById("cfgQuickCode"),
+    applyQuickCodeBtn: document.getElementById("applyQuickCodeBtn"),
     cfgRepo: document.getElementById("cfgRepo"),
     cfgBranch: document.getElementById("cfgBranch"),
     cfgDeviceName: document.getElementById("cfgDeviceName"),
@@ -53,6 +43,9 @@
     testConnBtn: document.getElementById("testConnBtn"),
     saveSettingsBtn: document.getElementById("saveSettingsBtn"),
     phoneModal: document.getElementById("phoneModal"),
+    bookmarkUrlOutput: document.getElementById("bookmarkUrlOutput"),
+    applyHashBtn: document.getElementById("applyHashBtn"),
+    copyBookmarkUrlBtn: document.getElementById("copyBookmarkUrlBtn"),
     setupCodeOutput: document.getElementById("setupCodeOutput"),
     copySetupCodeBtn: document.getElementById("copySetupCodeBtn"),
     openDeepLinkBtn: document.getElementById("openDeepLinkBtn"),
@@ -63,34 +56,7 @@
     toast: document.getElementById("toast"),
   };
 
-  function loadSettings() {
-    const localCfg = window.MEMORYLOG_LOCAL_CONFIG || {};
-    let saved = {};
-    try {
-      saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
-    } catch (_) {}
-    return {
-      repo: saved.repo || localCfg.repo || DEFAULT_REPO,
-      branch: saved.branch || localCfg.branch || DEFAULT_BRANCH,
-      token: saved.token || localCfg.token || "",
-      deviceName: saved.deviceName || localCfg.deviceName || "내 PC",
-      dark: Boolean(saved.dark),
-    };
-  }
-
-  function saveSettings(next) {
-    state.settings = { ...state.settings, ...next };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state.settings));
-  }
-
-  function showToast(msg) {
-    els.toast.textContent = msg;
-    els.toast.classList.remove("hidden");
-    clearTimeout(showToast._timer);
-    showToast._timer = setTimeout(() => els.toast.classList.add("hidden"), 2600);
-  }
-
-  // UTF-8 안전 Base64 인코더/디코더
+  // UTF-8 안전 Base64 / Base64URL 인코더·디코더
   function bytesToBase64(bytes) {
     let binary = "";
     const chunk = 0x8000;
@@ -116,8 +82,169 @@
     return textToBase64(str).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   }
 
+  function decodeSetupCode(rawInput) {
+    const trimmed = String(rawInput || "").trim();
+    if (!trimmed) return null;
+
+    let candidate = trimmed;
+    if (/^memorylog:\/\//i.test(trimmed)) {
+      const qIdx = trimmed.indexOf("?");
+      if (qIdx < 0) return null;
+      const params = new URLSearchParams(trimmed.slice(qIdx + 1));
+      candidate = params.get("data") || "";
+    } else if (trimmed.includes("#")) {
+      const hashPart = trimmed.slice(trimmed.indexOf("#") + 1);
+      const hashParams = new URLSearchParams(hashPart);
+      candidate = hashParams.get("setup") || hashParams.get("data") || candidate;
+    } else if (/^(setup|data)=/i.test(trimmed)) {
+      const hashParams = new URLSearchParams(trimmed);
+      candidate = hashParams.get("setup") || hashParams.get("data") || "";
+    }
+
+    if (!candidate) return null;
+    try {
+      candidate = decodeURIComponent(candidate).trim();
+    } catch (_) {}
+
+    if (candidate.startsWith("{")) {
+      try {
+        const obj = JSON.parse(candidate);
+        if (obj.repo && obj.token) {
+          return {
+            repo: String(obj.repo).trim(),
+            branch: String(obj.branch || DEFAULT_BRANCH).trim() || DEFAULT_BRANCH,
+            token: String(obj.token).trim(),
+          };
+        }
+      } catch (_) {}
+      return null;
+    }
+
+    try {
+      let norm = candidate.replace(/-/g, "+").replace(/_/g, "/");
+      const mod = norm.length % 4;
+      if (mod) norm += "=".repeat(4 - mod);
+      const jsonStr = base64ToText(norm);
+      const obj = JSON.parse(jsonStr);
+      if (obj.repo && obj.token) {
+        return {
+          repo: String(obj.repo).trim(),
+          branch: String(obj.branch || DEFAULT_BRANCH).trim() || DEFAULT_BRANCH,
+          token: String(obj.token).trim(),
+        };
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function readSetupFromUrlHash() {
+    const hash = window.location.hash || "";
+    if (!hash) return null;
+    return decodeSetupCode(hash);
+  }
+
+  // IndexedDB 백업 저장소 (localStorage 초기화 환경 대비)
+  function openSettingsDb() {
+    return new Promise((resolve, reject) => {
+      if (!window.indexedDB) {
+        reject(new Error("IndexedDB unavailable"));
+        return;
+      }
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) {
+          db.createObjectStore(IDB_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async function idbGetSettings() {
+    try {
+      const db = await openSettingsDb();
+      return await new Promise((resolve) => {
+        const tx = db.transaction(IDB_STORE, "readonly");
+        const req = tx.objectStore(IDB_STORE).get(STORAGE_KEY);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+      });
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function idbSetSettings(settings) {
+    try {
+      const db = await openSettingsDb();
+      await new Promise((resolve) => {
+        const tx = db.transaction(IDB_STORE, "readwrite");
+        tx.objectStore(IDB_STORE).put(settings, STORAGE_KEY);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      });
+    } catch (_) {}
+  }
+
+  function loadSettings() {
+    const hashCfg = readSetupFromUrlHash();
+    const localCfg = window.MEMORYLOG_LOCAL_CONFIG || {};
+    let saved = {};
+    try {
+      saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+    } catch (_) {}
+
+    const merged = {
+      repo: hashCfg?.repo || saved.repo || localCfg.repo || DEFAULT_REPO,
+      branch: hashCfg?.branch || saved.branch || localCfg.branch || DEFAULT_BRANCH,
+      token: hashCfg?.token || saved.token || localCfg.token || "",
+      deviceName: saved.deviceName || localCfg.deviceName || "내 PC",
+      dark: Boolean(saved.dark),
+    };
+
+    if (hashCfg?.token) {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+      } catch (_) {}
+      idbSetSettings(merged);
+    }
+    return merged;
+  }
+
+  const state = {
+    settings: loadSettings(),
+    memos: [],
+    memoShaById: new Map(),
+    imageBlobUrls: new Map(),
+    selectedMemoId: null,
+    filter: "ALL",
+    selectedTag: null,
+    searchQuery: "",
+    keptImages: [],
+    removedImages: [],
+    newImages: [], // { id, fileName, mimeType, sizeBytes, bytes, previewUrl }
+    isSyncing: false,
+  };
+
+  function saveSettings(next) {
+    state.settings = { ...state.settings, ...next };
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state.settings));
+    } catch (_) {}
+    idbSetSettings(state.settings);
+  }
+
+  function showToast(msg) {
+    els.toast.textContent = msg;
+    els.toast.classList.remove("hidden");
+    clearTimeout(showToast._timer);
+    showToast._timer = setTimeout(() => els.toast.classList.add("hidden"), 2600);
+  }
+
   function normalizeRepo(repo) {
-    return repo
+    return String(repo || "")
       .trim()
       .replace(/^https?:\/\/github\.com\//i, "")
       .replace(/\.git$/i, "")
@@ -259,7 +386,20 @@
 
       const nowStr = new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" });
       els.syncStatusText.textContent = `최근 동기화: ${nowStr} · ${nextMemos.length}건`;
-      renderMemoList();
+
+      const editorIsBlank =
+        !state.selectedMemoId &&
+        !els.titleInput.value.trim() &&
+        !els.contentInput.value.trim() &&
+        !state.newImages.length;
+
+      if (editorIsBlank && nextMemos.length > 0) {
+        const preferred = nextMemos.find((m) => m.id !== "welcome_memo") || nextMemos[0];
+        loadMemoIntoEditor(preferred);
+      } else {
+        renderMemoList();
+      }
+
       if (!silent) showToast(`동기화 완료 (${nextMemos.length}건)`);
     } catch (err) {
       els.syncStatusText.textContent = `동기화 오류: ${err.message}`;
@@ -585,7 +725,22 @@
     }
   }
 
+  function buildSetupCode() {
+    const payload = {
+      repo: normalizeRepo(state.settings.repo),
+      branch: state.settings.branch.trim() || "main",
+      token: state.settings.token.trim(),
+    };
+    return toBase64Url(JSON.stringify(payload));
+  }
+
+  function buildBookmarkUrl(code) {
+    const base = window.location.href.split("#")[0];
+    return `${base}#setup=${encodeURIComponent(code)}`;
+  }
+
   function openSettingsModal() {
+    els.cfgQuickCode.value = "";
     els.cfgRepo.value = state.settings.repo;
     els.cfgBranch.value = state.settings.branch;
     els.cfgDeviceName.value = state.settings.deviceName;
@@ -600,13 +755,9 @@
       openSettingsModal();
       return;
     }
-    const payload = {
-      repo: normalizeRepo(state.settings.repo),
-      branch: state.settings.branch.trim() || "main",
-      token: state.settings.token.trim(),
-    };
-    const code = toBase64Url(JSON.stringify(payload));
+    const code = buildSetupCode();
     const deepLink = `memorylog://setup?data=${encodeURIComponent(code)}`;
+    els.bookmarkUrlOutput.value = buildBookmarkUrl(code);
     els.setupCodeOutput.value = deepLink;
     els.openDeepLinkBtn.href = deepLink;
     els.phoneModal.classList.remove("hidden");
@@ -628,6 +779,30 @@
   els.settingsBtn.onclick = openSettingsModal;
   els.openSettingsFromNotice.onclick = openSettingsModal;
   els.phoneConnectBtn.onclick = openPhoneModal;
+  els.bookmarkLoginBtn.onclick = openPhoneModal;
+
+  els.applyQuickCodeBtn.onclick = () => {
+    const decoded = decodeSetupCode(els.cfgQuickCode.value);
+    if (!decoded) {
+      els.cfgStatus.textContent = "올바른 설정 코드(memorylog://setup?data=...)가 아닙니다.";
+      return;
+    }
+    els.cfgRepo.value = decoded.repo;
+    els.cfgBranch.value = decoded.branch;
+    els.cfgToken.value = decoded.token;
+    els.cfgStatus.textContent = "설정 코드를 불러왔습니다. [저장 후 동기화]를 눌러주세요.";
+  };
+
+  els.applyHashBtn.onclick = () => {
+    const code = buildSetupCode();
+    window.location.hash = `setup=${encodeURIComponent(code)}`;
+    showToast("주소창에 적용되었습니다! 지금 Ctrl+D로 북마크하세요.");
+  };
+
+  els.copyBookmarkUrlBtn.onclick = async () => {
+    await navigator.clipboard.writeText(els.bookmarkUrlOutput.value);
+    showToast("자동 로그인 북마크 URL을 복사했습니다.");
+  };
 
   els.copyAllBtn.onclick = async () => {
     const text = [els.titleInput.value.trim(), els.contentInput.value.trim()].filter(Boolean).join("\n\n");
@@ -726,6 +901,15 @@
     btn.onclick = () => document.getElementById(btn.dataset.close).classList.add("hidden");
   });
 
+  // 해시 변경 감지 (북마크로 전환 시)
+  window.addEventListener("hashchange", () => {
+    const hashCfg = readSetupFromUrlHash();
+    if (hashCfg?.token) {
+      saveSettings(hashCfg);
+      syncNow(false);
+    }
+  });
+
   // 테마 토글
   if (state.settings.dark) document.body.classList.add("dark");
   els.themeBtn.onclick = () => {
@@ -747,7 +931,18 @@
     }
   });
 
-  // 초기화
+  // 초기화: localStorage에 없으면 IndexedDB에서 비동기 복구 시도
   loadMemoIntoEditor(null);
-  syncNow(true);
+  if (state.settings.token.trim()) {
+    syncNow(true);
+  } else {
+    idbGetSettings().then((restored) => {
+      if (restored && restored.token) {
+        saveSettings(restored);
+        syncNow(true);
+      } else {
+        syncNow(true);
+      }
+    });
+  }
 })();

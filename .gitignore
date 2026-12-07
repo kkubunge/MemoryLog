@@ -12,3 +12,4 @@ captures/
 !debug.keystore
 release/
 web/local-config.js
+web/MemoryLog_웹바로열기.bat
