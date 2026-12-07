@@ -1,0 +1,753 @@
+(() => {
+  const STORAGE_KEY = "memorylog_web_settings_v1";
+  const DEFAULT_REPO = "kkubunge/MemoryLog-Data";
+  const DEFAULT_BRANCH = "main";
+
+  const state = {
+    settings: loadSettings(),
+    memos: [],
+    memoShaById: new Map(),
+    imageBlobUrls: new Map(),
+    selectedMemoId: null,
+    filter: "ALL",
+    selectedTag: null,
+    searchQuery: "",
+    keptImages: [],
+    removedImages: [],
+    newImages: [], // { id, fileName, mimeType, sizeBytes, bytes, previewUrl }
+    isSyncing: false,
+  };
+
+  const els = {
+    syncStatusText: document.getElementById("syncStatusText"),
+    autoSyncCheckbox: document.getElementById("autoSyncCheckbox"),
+    syncBtn: document.getElementById("syncBtn"),
+    newMemoBtn: document.getElementById("newMemoBtn"),
+    phoneConnectBtn: document.getElementById("phoneConnectBtn"),
+    settingsBtn: document.getElementById("settingsBtn"),
+    themeBtn: document.getElementById("themeBtn"),
+    searchInput: document.getElementById("searchInput"),
+    filterBar: document.getElementById("filterBar"),
+    tagBar: document.getElementById("tagBar"),
+    memoList: document.getElementById("memoList"),
+    emptyNotice: document.getElementById("emptyNotice"),
+    openSettingsFromNotice: document.getElementById("openSettingsFromNotice"),
+    memoDeviceBadge: document.getElementById("memoDeviceBadge"),
+    memoTimeText: document.getElementById("memoTimeText"),
+    pinnedInput: document.getElementById("pinnedInput"),
+    copyAllBtn: document.getElementById("copyAllBtn"),
+    deleteMemoBtn: document.getElementById("deleteMemoBtn"),
+    titleInput: document.getElementById("titleInput"),
+    contentInput: document.getElementById("contentInput"),
+    tagsInput: document.getElementById("tagsInput"),
+    dropZone: document.getElementById("dropZone"),
+    imageFileInput: document.getElementById("imageFileInput"),
+    imageGallery: document.getElementById("imageGallery"),
+    saveMemoBtn: document.getElementById("saveMemoBtn"),
+    settingsModal: document.getElementById("settingsModal"),
+    cfgRepo: document.getElementById("cfgRepo"),
+    cfgBranch: document.getElementById("cfgBranch"),
+    cfgDeviceName: document.getElementById("cfgDeviceName"),
+    cfgToken: document.getElementById("cfgToken"),
+    cfgStatus: document.getElementById("cfgStatus"),
+    testConnBtn: document.getElementById("testConnBtn"),
+    saveSettingsBtn: document.getElementById("saveSettingsBtn"),
+    phoneModal: document.getElementById("phoneModal"),
+    setupCodeOutput: document.getElementById("setupCodeOutput"),
+    copySetupCodeBtn: document.getElementById("copySetupCodeBtn"),
+    openDeepLinkBtn: document.getElementById("openDeepLinkBtn"),
+    lightboxModal: document.getElementById("lightboxModal"),
+    lightboxTitle: document.getElementById("lightboxTitle"),
+    lightboxImg: document.getElementById("lightboxImg"),
+    lightboxDownload: document.getElementById("lightboxDownload"),
+    toast: document.getElementById("toast"),
+  };
+
+  function loadSettings() {
+    const localCfg = window.MEMORYLOG_LOCAL_CONFIG || {};
+    let saved = {};
+    try {
+      saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+    } catch (_) {}
+    return {
+      repo: saved.repo || localCfg.repo || DEFAULT_REPO,
+      branch: saved.branch || localCfg.branch || DEFAULT_BRANCH,
+      token: saved.token || localCfg.token || "",
+      deviceName: saved.deviceName || localCfg.deviceName || "내 PC",
+      dark: Boolean(saved.dark),
+    };
+  }
+
+  function saveSettings(next) {
+    state.settings = { ...state.settings, ...next };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state.settings));
+  }
+
+  function showToast(msg) {
+    els.toast.textContent = msg;
+    els.toast.classList.remove("hidden");
+    clearTimeout(showToast._timer);
+    showToast._timer = setTimeout(() => els.toast.classList.add("hidden"), 2600);
+  }
+
+  // UTF-8 안전 Base64 인코더/디코더
+  function bytesToBase64(bytes) {
+    let binary = "";
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+    }
+    return btoa(binary);
+  }
+
+  function textToBase64(text) {
+    return bytesToBase64(new TextEncoder().encode(text));
+  }
+
+  function base64ToText(b64) {
+    const clean = b64.replace(/\s+/g, "");
+    const binary = atob(clean);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return new TextDecoder("utf-8").decode(bytes);
+  }
+
+  function toBase64Url(str) {
+    return textToBase64(str).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+
+  function normalizeRepo(repo) {
+    return repo
+      .trim()
+      .replace(/^https?:\/\/github\.com\//i, "")
+      .replace(/\.git$/i, "")
+      .replace(/^\/+|\/+$/g, "");
+  }
+
+  function encodePath(path) {
+    return path
+      .replace(/^\/+/, "")
+      .split("/")
+      .map((seg) => encodeURIComponent(seg))
+      .join("/");
+  }
+
+  async function ghFetch(url, options = {}) {
+    const token = state.settings.token.trim();
+    const headers = {
+      Authorization: `Bearer ${token}`,
+      Accept: options.accept || "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28",
+      ...(options.headers || {}),
+    };
+    const resp = await fetch(url, { ...options, headers });
+    if (!resp.ok) {
+      let msg = `HTTP ${resp.status}`;
+      try {
+        const errJson = await resp.json();
+        if (errJson.message) msg += `: ${errJson.message}`;
+      } catch (_) {}
+      throw new Error(msg);
+    }
+    return resp;
+  }
+
+  async function fetchFileSha(repo, branch, path) {
+    try {
+      const url = `https://api.github.com/repos/${repo}/contents/${encodePath(path)}?ref=${encodeURIComponent(branch)}`;
+      const resp = await ghFetch(url);
+      const data = await resp.json();
+      return data.sha || null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function putRepoFile(path, bytes, message, existingSha = null) {
+    const repo = normalizeRepo(state.settings.repo);
+    const branch = state.settings.branch.trim() || "main";
+    const url = `https://api.github.com/repos/${repo}/contents/${encodePath(path)}`;
+    const sha = existingSha || (await fetchFileSha(repo, branch, path));
+    const body = {
+      message,
+      content: bytesToBase64(bytes),
+      branch,
+      ...(sha ? { sha } : {}),
+    };
+    const resp = await ghFetch(url, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const json = await resp.json();
+    return json.content?.sha || "";
+  }
+
+  async function deleteRepoFile(path, knownSha, message) {
+    const repo = normalizeRepo(state.settings.repo);
+    const branch = state.settings.branch.trim() || "main";
+    const sha = knownSha || (await fetchFileSha(repo, branch, path));
+    if (!sha) return;
+    const url = `https://api.github.com/repos/${repo}/contents/${encodePath(path)}`;
+    await ghFetch(url, {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message, sha, branch }),
+    });
+  }
+
+  async function syncNow(silent = false) {
+    if (state.isSyncing) return;
+    if (!state.settings.token.trim()) {
+      els.emptyNotice.classList.remove("hidden");
+      els.syncStatusText.textContent = "GitHub 연결 설정 필요";
+      return;
+    }
+
+    els.emptyNotice.classList.add("hidden");
+    state.isSyncing = true;
+    els.syncBtn.disabled = true;
+    els.syncStatusText.textContent = "동기화 중...";
+
+    try {
+      const repo = normalizeRepo(state.settings.repo);
+      const branch = state.settings.branch.trim() || "main";
+      const refResp = await ghFetch(`https://api.github.com/repos/${repo}/git/ref/heads/${encodeURIComponent(branch)}`);
+      const refData = await refResp.json();
+      const commitSha = refData.object?.sha;
+      if (!commitSha) throw new Error("브랜치 커밋을 찾을 수 없습니다.");
+
+      const treeResp = await ghFetch(`https://api.github.com/repos/${repo}/git/trees/${commitSha}?recursive=1`);
+      const treeData = await treeResp.json();
+      const entries = treeData.tree || [];
+
+      const memoEntries = entries.filter((e) => e.type === "blob" && e.path.startsWith("memos/") && e.path.endsWith(".json"));
+      const imageShaMap = new Map();
+      entries
+        .filter((e) => e.type === "blob" && e.path.startsWith("images/"))
+        .forEach((e) => imageShaMap.set(e.path, e.sha));
+
+      const nextMemos = [];
+      const nextShaMap = new Map();
+
+      await Promise.all(
+        memoEntries.map(async (entry) => {
+          const id = entry.path.replace(/^memos\//, "").replace(/\.json$/, "");
+          const existingMemo = state.memos.find((m) => m.id === id);
+          if (existingMemo && state.memoShaById.get(id) === entry.sha) {
+            nextMemos.push(existingMemo);
+            nextShaMap.set(id, entry.sha);
+            return;
+          }
+          const blobResp = await ghFetch(`https://api.github.com/repos/${repo}/git/blobs/${entry.sha}`);
+          const blobData = await blobResp.json();
+          const memo = JSON.parse(base64ToText(blobData.content || ""));
+          if (Array.isArray(memo.images)) {
+            memo.images = memo.images.map((img) => ({
+              ...img,
+              sha: imageShaMap.get(img.path) || img.sha || "",
+            }));
+          }
+          nextMemos.push(memo);
+          nextShaMap.set(id, entry.sha);
+        })
+      );
+
+      nextMemos.sort((a, b) => Number(b.pinned) - Number(a.pinned) || (b.updatedAt || 0) - (a.updatedAt || 0));
+      state.memos = nextMemos;
+      state.memoShaById = nextShaMap;
+
+      const nowStr = new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" });
+      els.syncStatusText.textContent = `최근 동기화: ${nowStr} · ${nextMemos.length}건`;
+      renderMemoList();
+      if (!silent) showToast(`동기화 완료 (${nextMemos.length}건)`);
+    } catch (err) {
+      els.syncStatusText.textContent = `동기화 오류: ${err.message}`;
+      if (!silent) showToast(`동기화 실패: ${err.message}`);
+    } finally {
+      state.isSyncing = false;
+      els.syncBtn.disabled = false;
+    }
+  }
+
+  async function fetchImageBlobUrl(imgRef) {
+    const cacheKey = `${imgRef.path}:${imgRef.sha || ""}`;
+    if (state.imageBlobUrls.has(cacheKey)) {
+      return state.imageBlobUrls.get(cacheKey);
+    }
+    const repo = normalizeRepo(state.settings.repo);
+    const branch = state.settings.branch.trim() || "main";
+    const url = imgRef.sha
+      ? `https://api.github.com/repos/${repo}/git/blobs/${imgRef.sha}`
+      : `https://api.github.com/repos/${repo}/contents/${encodePath(imgRef.path)}?ref=${encodeURIComponent(branch)}`;
+    const resp = await ghFetch(url, { accept: "application/vnd.github.raw+json" });
+    const blob = await resp.blob();
+    const objUrl = URL.createObjectURL(blob);
+    state.imageBlobUrls.set(cacheKey, objUrl);
+    return objUrl;
+  }
+
+  async function resizeImageFile(file) {
+    const bitmap = await createImageBitmap(file);
+    const maxDim = 1600;
+    const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
+    const width = Math.max(1, Math.round(bitmap.width * scale));
+    const height = Math.max(1, Math.round(bitmap.height * scale));
+
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(bitmap, 0, 0, width, height);
+    bitmap.close();
+
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.82));
+    const buffer = await blob.arrayBuffer();
+    const bytes = new Uint8Array(buffer);
+    const baseName = (file.name || "pasted_image").replace(/\.[^.]+$/, "") + ".jpg";
+    const id = `img_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    return {
+      id,
+      fileName: baseName,
+      mimeType: "image/jpeg",
+      sizeBytes: bytes.length,
+      bytes,
+      previewUrl: URL.createObjectURL(blob),
+    };
+  }
+
+  async function addFilesToEditor(files) {
+    const imageFiles = Array.from(files).filter((f) => f.type.startsWith("image/"));
+    if (!imageFiles.length) return;
+    for (const file of imageFiles) {
+      try {
+        const resized = await resizeImageFile(file);
+        state.newImages.push(resized);
+      } catch (err) {
+        showToast(`이미지 처리 실패: ${err.message}`);
+      }
+    }
+    renderEditorImages();
+  }
+
+  function renderMemoList() {
+    const q = state.searchQuery.trim().toLowerCase();
+    const allTags = [...new Set(state.memos.flatMap((m) => m.tags || []))].sort();
+
+    els.tagBar.innerHTML = "";
+    allTags.forEach((tag) => {
+      const btn = document.createElement("button");
+      btn.className = `chip ${state.selectedTag === tag ? "active" : ""}`;
+      btn.textContent = `#${tag}`;
+      btn.onclick = () => {
+        state.selectedTag = state.selectedTag === tag ? null : tag;
+        renderMemoList();
+      };
+      els.tagBar.appendChild(btn);
+    });
+
+    const filtered = state.memos.filter((m) => {
+      if (state.filter === "PINNED" && !m.pinned) return false;
+      if (state.filter === "WITH_IMAGE" && !(m.images && m.images.length)) return false;
+      if (state.filter === "MOBILE" && (m.deviceType || "").toUpperCase() !== "MOBILE") return false;
+      if (state.filter === "PC" && (m.deviceType || "").toUpperCase() !== "PC") return false;
+      if (state.selectedTag && !(m.tags || []).includes(state.selectedTag)) return false;
+      if (q) {
+        const hay = `${m.title || ""} ${m.content || ""} ${m.deviceName || ""} ${(m.tags || []).join(" ")}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    els.memoList.innerHTML = "";
+    if (!filtered.length) {
+      const empty = document.createElement("div");
+      empty.className = "muted";
+      empty.style.padding = "24px 8px";
+      empty.style.textAlign = "center";
+      empty.textContent = "표시할 메모가 없습니다.";
+      els.memoList.appendChild(empty);
+      return;
+    }
+
+    filtered.forEach((memo) => {
+      const item = document.createElement("div");
+      item.className = `memo-item ${state.selectedMemoId === memo.id ? "selected" : ""}`;
+      const devIcon = (memo.deviceType || "").toUpperCase() === "PC" ? "💻" : "📱";
+      const pinMark = memo.pinned ? "📌 " : "";
+      const imgCount = memo.images?.length ? ` · 🖼 ${memo.images.length}` : "";
+      const timeStr = new Date(memo.updatedAt || memo.createdAt || Date.now()).toLocaleString("ko-KR", {
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+
+      item.innerHTML = `
+        <div class="memo-item-top">
+          <span>${pinMark}${devIcon} ${escapeHtml(memo.deviceName || memo.deviceType || "Device")}${imgCount}</span>
+          <span>${timeStr}</span>
+        </div>
+        <div class="memo-item-title">${escapeHtml(memo.title || "(제목 없음)")}</div>
+        <div class="memo-item-preview">${escapeHtml(memo.content || "")}</div>
+      `;
+      item.onclick = () => loadMemoIntoEditor(memo);
+      els.memoList.appendChild(item);
+    });
+  }
+
+  function loadMemoIntoEditor(memo) {
+    if (!memo) {
+      state.selectedMemoId = null;
+      state.keptImages = [];
+      state.removedImages = [];
+      state.newImages = [];
+      els.memoDeviceBadge.textContent = `💻 ${state.settings.deviceName || "내 PC"}`;
+      els.memoTimeText.textContent = "새 메모 작성";
+      els.titleInput.value = "";
+      els.contentInput.value = "";
+      els.tagsInput.value = "";
+      els.pinnedInput.checked = false;
+      els.deleteMemoBtn.classList.add("hidden");
+    } else {
+      state.selectedMemoId = memo.id;
+      state.keptImages = [...(memo.images || [])];
+      state.removedImages = [];
+      state.newImages = [];
+      const devIcon = (memo.deviceType || "").toUpperCase() === "PC" ? "💻" : "📱";
+      els.memoDeviceBadge.textContent = `${devIcon} ${memo.deviceName || memo.deviceType}`;
+      els.memoTimeText.textContent = new Date(memo.updatedAt || memo.createdAt).toLocaleString("ko-KR");
+      els.titleInput.value = memo.title || "";
+      els.contentInput.value = memo.content || "";
+      els.tagsInput.value = (memo.tags || []).join(", ");
+      els.pinnedInput.checked = Boolean(memo.pinned);
+      els.deleteMemoBtn.classList.remove("hidden");
+    }
+    renderMemoList();
+    renderEditorImages();
+  }
+
+  function renderEditorImages() {
+    els.imageGallery.innerHTML = "";
+    state.keptImages.forEach((imgRef, idx) => {
+      const box = document.createElement("div");
+      box.className = "thumb-box";
+      const imgEl = document.createElement("img");
+      imgEl.alt = imgRef.fileName;
+      box.appendChild(imgEl);
+
+      fetchImageBlobUrl(imgRef)
+        .then((url) => {
+          imgEl.src = url;
+          imgEl.onclick = () => openLightbox(imgRef.fileName, url);
+        })
+        .catch(() => {});
+
+      const rmBtn = document.createElement("button");
+      rmBtn.className = "thumb-remove";
+      rmBtn.textContent = "✕";
+      rmBtn.onclick = () => {
+        state.keptImages.splice(idx, 1);
+        state.removedImages.push(imgRef);
+        renderEditorImages();
+      };
+      box.appendChild(rmBtn);
+      els.imageGallery.appendChild(box);
+    });
+
+    state.newImages.forEach((att, idx) => {
+      const box = document.createElement("div");
+      box.className = "thumb-box";
+      const imgEl = document.createElement("img");
+      imgEl.src = att.previewUrl;
+      imgEl.alt = att.fileName;
+      imgEl.onclick = () => openLightbox(att.fileName, att.previewUrl);
+      box.appendChild(imgEl);
+
+      const rmBtn = document.createElement("button");
+      rmBtn.className = "thumb-remove";
+      rmBtn.textContent = "✕";
+      rmBtn.onclick = () => {
+        state.newImages.splice(idx, 1);
+        renderEditorImages();
+      };
+      box.appendChild(rmBtn);
+      els.imageGallery.appendChild(box);
+    });
+  }
+
+  function openLightbox(title, url) {
+    els.lightboxTitle.textContent = title || "이미지";
+    els.lightboxImg.src = url;
+    els.lightboxDownload.href = url;
+    els.lightboxDownload.download = title || "memorylog_image.jpg";
+    els.lightboxModal.classList.remove("hidden");
+  }
+
+  async function saveCurrentMemo() {
+    if (!state.settings.token.trim()) {
+      openSettingsModal();
+      showToast("먼저 GitHub 연결 설정을 완료하세요.");
+      return;
+    }
+
+    const title = els.titleInput.value.trim();
+    const content = els.contentInput.value.trim();
+    if (!title && !content && !state.keptImages.length && !state.newImages.length) {
+      showToast("저장할 내용을 입력해 주세요.");
+      return;
+    }
+
+    els.saveMemoBtn.disabled = true;
+    els.saveMemoBtn.textContent = "저장 중...";
+
+    try {
+      const existing = state.memos.find((m) => m.id === state.selectedMemoId);
+      const now = Date.now();
+      const memoId = existing?.id || `memo_${now}_${Math.random().toString(36).slice(2, 7)}`;
+
+      const uploadedImages = [...state.keptImages];
+      for (const att of state.newImages) {
+        const path = `images/${memoId}/${att.id}.jpg`;
+        const sha = await putRepoFile(path, att.bytes, `Upload image ${att.fileName} for ${memoId}`);
+        uploadedImages.push({
+          id: att.id,
+          path,
+          fileName: att.fileName,
+          mimeType: att.mimeType,
+          sizeBytes: att.sizeBytes,
+          sha,
+        });
+      }
+
+      for (const rem of state.removedImages) {
+        await deleteRepoFile(rem.path, rem.sha, `Remove image ${rem.fileName} from ${memoId}`).catch(() => {});
+      }
+
+      const tags = els.tagsInput.value
+        .split(/[,#]/)
+        .map((t) => t.trim())
+        .filter(Boolean);
+
+      const memoObj = {
+        id: memoId,
+        title,
+        content,
+        deviceName: existing ? existing.deviceName : state.settings.deviceName || "내 PC",
+        deviceType: existing ? existing.deviceType : "PC",
+        pinned: els.pinnedInput.checked,
+        tags: [...new Set(tags)],
+        images: uploadedImages,
+        createdAt: existing?.createdAt || now,
+        updatedAt: now,
+      };
+
+      const memoBytes = new TextEncoder().encode(JSON.stringify(memoObj, null, 2));
+      const newSha = await putRepoFile(
+        `memos/${memoId}.json`,
+        memoBytes,
+        existing ? `Update memo ${memoId}` : `Create memo ${memoId}`,
+        state.memoShaById.get(memoId) || null
+      );
+
+      state.memoShaById.set(memoId, newSha);
+      const idx = state.memos.findIndex((m) => m.id === memoId);
+      if (idx >= 0) state.memos[idx] = memoObj;
+      else state.memos.unshift(memoObj);
+
+      state.memos.sort((a, b) => Number(b.pinned) - Number(a.pinned) || (b.updatedAt || 0) - (a.updatedAt || 0));
+      loadMemoIntoEditor(memoObj);
+      showToast("저장 및 동기화 완료!");
+    } catch (err) {
+      showToast(`저장 실패: ${err.message}`);
+    } finally {
+      els.saveMemoBtn.disabled = false;
+      els.saveMemoBtn.textContent = "저장 및 동기화";
+    }
+  }
+
+  async function deleteCurrentMemo() {
+    const memo = state.memos.find((m) => m.id === state.selectedMemoId);
+    if (!memo) return;
+    if (!confirm("이 메모와 첨부된 이미지를 모두 삭제할까요?")) return;
+
+    try {
+      for (const img of memo.images || []) {
+        await deleteRepoFile(img.path, img.sha, `Delete image ${img.fileName}`).catch(() => {});
+      }
+      await deleteRepoFile(`memos/${memo.id}.json`, state.memoShaById.get(memo.id), `Delete memo ${memo.id}`);
+      state.memos = state.memos.filter((m) => m.id !== memo.id);
+      state.memoShaById.delete(memo.id);
+      loadMemoIntoEditor(null);
+      showToast("메모를 삭제했습니다.");
+    } catch (err) {
+      showToast(`삭제 실패: ${err.message}`);
+    }
+  }
+
+  function openSettingsModal() {
+    els.cfgRepo.value = state.settings.repo;
+    els.cfgBranch.value = state.settings.branch;
+    els.cfgDeviceName.value = state.settings.deviceName;
+    els.cfgToken.value = state.settings.token;
+    els.cfgStatus.textContent = "";
+    els.settingsModal.classList.remove("hidden");
+  }
+
+  function openPhoneModal() {
+    if (!state.settings.token.trim()) {
+      showToast("먼저 GitHub 연결 설정을 저장해 주세요.");
+      openSettingsModal();
+      return;
+    }
+    const payload = {
+      repo: normalizeRepo(state.settings.repo),
+      branch: state.settings.branch.trim() || "main",
+      token: state.settings.token.trim(),
+    };
+    const code = toBase64Url(JSON.stringify(payload));
+    const deepLink = `memorylog://setup?data=${encodeURIComponent(code)}`;
+    els.setupCodeOutput.value = deepLink;
+    els.openDeepLinkBtn.href = deepLink;
+    els.phoneModal.classList.remove("hidden");
+  }
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  // 이벤트 바인딩
+  els.syncBtn.onclick = () => syncNow(false);
+  els.newMemoBtn.onclick = () => loadMemoIntoEditor(null);
+  els.saveMemoBtn.onclick = saveCurrentMemo;
+  els.deleteMemoBtn.onclick = deleteCurrentMemo;
+  els.settingsBtn.onclick = openSettingsModal;
+  els.openSettingsFromNotice.onclick = openSettingsModal;
+  els.phoneConnectBtn.onclick = openPhoneModal;
+
+  els.copyAllBtn.onclick = async () => {
+    const text = [els.titleInput.value.trim(), els.contentInput.value.trim()].filter(Boolean).join("\n\n");
+    if (!text) return;
+    await navigator.clipboard.writeText(text);
+    showToast("메모 내용을 복사했습니다.");
+  };
+
+  els.copySetupCodeBtn.onclick = async () => {
+    await navigator.clipboard.writeText(els.setupCodeOutput.value);
+    showToast("폰 연결 코드를 복사했습니다.");
+  };
+
+  els.testConnBtn.onclick = async () => {
+    const repo = normalizeRepo(els.cfgRepo.value);
+    const token = els.cfgToken.value.trim();
+    if (!repo || !token) {
+      els.cfgStatus.textContent = "저장소와 토큰을 모두 입력하세요.";
+      return;
+    }
+    els.cfgStatus.textContent = "연결 확인 중...";
+    try {
+      const resp = await fetch(`https://api.github.com/repos/${repo}`, {
+        headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" },
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = await resp.json();
+      els.cfgStatus.textContent = `연결 성공: ${data.full_name} (${data.private ? "비공개" : "공개"})`;
+    } catch (err) {
+      els.cfgStatus.textContent = `연결 실패: ${err.message}`;
+    }
+  };
+
+  els.saveSettingsBtn.onclick = () => {
+    saveSettings({
+      repo: normalizeRepo(els.cfgRepo.value) || DEFAULT_REPO,
+      branch: els.cfgBranch.value.trim() || DEFAULT_BRANCH,
+      deviceName: els.cfgDeviceName.value.trim() || "내 PC",
+      token: els.cfgToken.value.trim(),
+    });
+    els.settingsModal.classList.add("hidden");
+    syncNow(false);
+  };
+
+  els.searchInput.oninput = (e) => {
+    state.searchQuery = e.target.value;
+    renderMemoList();
+  };
+
+  els.filterBar.querySelectorAll(".chip").forEach((btn) => {
+    btn.onclick = () => {
+      els.filterBar.querySelectorAll(".chip").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.filter = btn.dataset.filter;
+      renderMemoList();
+    };
+  });
+
+  els.imageFileInput.onchange = (e) => {
+    addFilesToEditor(e.target.files);
+    e.target.value = "";
+  };
+
+  // Ctrl+V 클립보드 이미지 붙여넣기
+  document.addEventListener("paste", (e) => {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    const files = [];
+    for (const item of items) {
+      if (item.type.startsWith("image/")) {
+        const f = item.getAsFile();
+        if (f) files.push(f);
+      }
+    }
+    if (files.length) {
+      e.preventDefault();
+      addFilesToEditor(files);
+      showToast(`이미지 ${files.length}장을 첨부했습니다.`);
+    }
+  });
+
+  // 드래그 & 드롭
+  els.dropZone.ondragover = (e) => {
+    e.preventDefault();
+    els.dropZone.classList.add("dragover");
+  };
+  els.dropZone.ondragleave = () => els.dropZone.classList.remove("dragover");
+  els.dropZone.ondrop = (e) => {
+    e.preventDefault();
+    els.dropZone.classList.remove("dragover");
+    if (e.dataTransfer?.files?.length) addFilesToEditor(e.dataTransfer.files);
+  };
+
+  // 모달 닫기
+  document.querySelectorAll("[data-close]").forEach((btn) => {
+    btn.onclick = () => document.getElementById(btn.dataset.close).classList.add("hidden");
+  });
+
+  // 테마 토글
+  if (state.settings.dark) document.body.classList.add("dark");
+  els.themeBtn.onclick = () => {
+    const nextDark = !document.body.classList.contains("dark");
+    document.body.classList.toggle("dark", nextDark);
+    saveSettings({ dark: nextDark });
+  };
+
+  // 자동 동기화 타이머 & 포커스 복귀 동기화
+  setInterval(() => {
+    if (els.autoSyncCheckbox.checked && state.settings.token.trim() && !document.hidden) {
+      syncNow(true);
+    }
+  }, 30000);
+
+  window.addEventListener("focus", () => {
+    if (els.autoSyncCheckbox.checked && state.settings.token.trim()) {
+      syncNow(true);
+    }
+  });
+
+  // 초기화
+  loadMemoIntoEditor(null);
+  syncNow(true);
+})();

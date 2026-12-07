@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 메모 카드 본체 -->
+    <path
+        android:fillColor="#FFFDF9"
+        android:pathData="M28,24 C28,20.7 30.7,18 34,18 L66,18 L80,32 L80,84 C80,87.3 77.3,90 74,90 L34,90 C30.7,90 28,87.3 28,84 Z" />
+    <!-- 접힌 모서리 -->
+    <path
+        android:fillColor="#CBD5E1"
+        android:pathData="M66,18 L66,32 L80,32 Z" />
+    <!-- 메모 텍스트 라인 -->
+    <path
+        android:fillColor="#1E3A5F"
+        android:pathData="M37,38 L59,38 L59,43 L37,43 Z" />
+    <path
+        android:fillColor="#475569"
+        android:pathData="M37,49 L71,49 L71,53 L37,53 Z" />
+    <!-- 디바이스 간 동기화 배지 -->
+    <path
+        android:fillColor="#0D9488"
+        android:pathData="M54,60 A13,13 0 1,0 54,86 A13,13 0 1,0 54,60 Z" />
+    <!-- 동기화 화살표 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M48,70 L57,70 L57,66.5 L63,72 L57,77.5 L57,74 L48,74 Z" />
+    <path
+        android:fillColor="#CCFBF1"
+        android:pathData="M60,76 L51,76 L51,79.5 L45,74 L51,68.5 L51,72 L60,72 Z" />
+</vector>

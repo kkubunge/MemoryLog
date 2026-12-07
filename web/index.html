@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MemoryLog — 폰 ↔ PC 메모·이미지 공유</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- 상단 헤더 -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon">M</div>
+        <div>
+          <h1>MemoryLog</h1>
+          <p id="syncStatusText" class="status-sub">연결 대기 중</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <label class="auto-sync-toggle" title="30초마다 자동 동기화">
+          <input type="checkbox" id="autoSyncCheckbox" checked />
+          <span>자동 동기화</span>
+        </label>
+        <button id="syncBtn" class="btn btn-secondary" type="button">↻ 동기화</button>
+        <button id="newMemoBtn" class="btn btn-primary" type="button">+ 새 메모</button>
+        <button id="phoneConnectBtn" class="btn btn-outline" type="button">📱 폰 연결</button>
+        <a
+          id="apkDownloadLink"
+          class="btn btn-outline"
+          href="https://github.com/kkubunge/MemoryLog/releases/download/latest/MemoryLog-debug.apk"
+          target="_blank"
+          rel="noopener"
+        >APK 받기</a>
+        <button id="settingsBtn" class="btn btn-ghost" type="button" title="설정">⚙</button>
+        <button id="themeBtn" class="btn btn-ghost" type="button" title="테마 전환">◐</button>
+      </div>
+    </header>
+
+    <!-- 메인 2단 레이아웃 -->
+    <main class="workspace">
+      <!-- 좌측 사이드바: 검색, 필터, 목록 -->
+      <aside class="sidebar">
+        <div class="search-box">
+          <input id="searchInput" type="search" placeholder="제목, 본문, 태그, 기기 검색..." />
+        </div>
+
+        <div class="filter-bar" id="filterBar">
+          <button class="chip active" data-filter="ALL">전체</button>
+          <button class="chip" data-filter="PINNED">고정됨</button>
+          <button class="chip" data-filter="WITH_IMAGE">사진 포함</button>
+          <button class="chip" data-filter="MOBILE">폰</button>
+          <button class="chip" data-filter="PC">PC</button>
+        </div>
+
+        <div class="tag-bar" id="tagBar"></div>
+
+        <div id="memoList" class="memo-list"></div>
+      </aside>
+
+      <!-- 우측 에디터 & 상세 뷰 -->
+      <section class="editor-pane">
+        <div id="emptyNotice" class="empty-notice hidden">
+          <h2>GitHub 연결 설정이 필요합니다</h2>
+          <p>우측 상단 ⚙ 설정에서 비공개 데이터 저장소(<code>kkubunge/MemoryLog-Data</code>)와 토큰을 입력하세요.</p>
+          <button id="openSettingsFromNotice" class="btn btn-primary" type="button">연결 설정하기</button>
+        </div>
+
+        <div id="editorCard" class="editor-card">
+          <div class="editor-header">
+            <div class="editor-meta">
+              <span id="memoDeviceBadge" class="badge">💻 PC</span>
+              <span id="memoTimeText" class="muted">새 메모 작성</span>
+            </div>
+            <div class="editor-header-actions">
+              <label class="pin-toggle">
+                <input type="checkbox" id="pinnedInput" />
+                <span>상단 고정</span>
+              </label>
+              <button id="copyAllBtn" class="btn btn-outline btn-sm" type="button">전체 복사</button>
+              <button id="deleteMemoBtn" class="btn btn-danger btn-sm hidden" type="button">삭제</button>
+            </div>
+          </div>
+
+          <input id="titleInput" class="title-input" type="text" placeholder="제목 (선택)" />
+
+          <textarea
+            id="contentInput"
+            class="content-input"
+            placeholder="여기에 메모를 입력하거나, Ctrl+V로 이미지(스크린샷)를 바로 붙여넣으세요..."
+          ></textarea>
+
+          <div class="tags-row">
+            <input id="tagsInput" class="tags-input" type="text" placeholder="태그 (쉼표로 구분: 예) 업무, 참고)" />
+          </div>
+
+          <!-- 이미지 드롭 & 첨부 영역 -->
+          <div id="dropZone" class="drop-zone">
+            <div class="drop-zone-info">
+              <span>이미지를 여기에 드래그·드롭하거나 <strong>Ctrl+V</strong>로 붙여넣기</span>
+              <label class="btn btn-outline btn-sm upload-label">
+                파일 선택
+                <input id="imageFileInput" type="file" accept="image/*" multiple hidden />
+              </label>
+            </div>
+            <div id="imageGallery" class="image-gallery"></div>
+          </div>
+
+          <div class="editor-footer">
+            <span id="saveHint" class="muted">저장 시 GitHub 비공개 저장소로 즉시 동기화됩니다.</span>
+            <button id="saveMemoBtn" class="btn btn-primary" type="button">저장 및 동기화</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 설정 모달 -->
+  <div id="settingsModal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>GitHub 동기화 설정</h3>
+        <button class="btn btn-ghost btn-sm" data-close="settingsModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <label class="field">
+          <span>데이터 저장소 (owner/repo)</span>
+          <input id="cfgRepo" type="text" placeholder="kkubunge/MemoryLog-Data" />
+        </label>
+        <div class="field-row">
+          <label class="field">
+            <span>브랜치</span>
+            <input id="cfgBranch" type="text" placeholder="main" />
+          </label>
+          <label class="field">
+            <span>내 PC 이름</span>
+            <input id="cfgDeviceName" type="text" placeholder="내 PC" />
+          </label>
+        </div>
+        <label class="field">
+          <span>GitHub Personal Access Token</span>
+          <input id="cfgToken" type="password" placeholder="ghp_..." />
+        </label>
+        <p id="cfgStatus" class="muted"></p>
+      </div>
+      <div class="modal-footer">
+        <button id="testConnBtn" class="btn btn-outline" type="button">연결 테스트</button>
+        <button id="saveSettingsBtn" class="btn btn-primary" type="button">저장 후 동기화</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 폰 빠른 연결 모달 -->
+  <div id="phoneModal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>📱 안드로이드 폰 빠른 연결</h3>
+        <button class="btn btn-ghost btn-sm" data-close="phoneModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted">아래 설정 코드를 복사한 뒤, 폰의 MemoryLog 앱 → <strong>동기화·설정 → 코드 붙여넣기</strong>를 누르면 저장소와 토큰이 한 번에 입력됩니다.</p>
+        <textarea id="setupCodeOutput" class="code-box" readonly rows="4"></textarea>
+        <div class="modal-actions-inline">
+          <button id="copySetupCodeBtn" class="btn btn-primary" type="button">설정 코드 복사</button>
+          <a id="openDeepLinkBtn" class="btn btn-outline" href="#">딥링크 열기</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 이미지 확대 라이트박스 -->
+  <div id="lightboxModal" class="modal hidden">
+    <div class="lightbox-card">
+      <div class="lightbox-toolbar">
+        <span id="lightboxTitle"></span>
+        <div>
+          <a id="lightboxDownload" class="btn btn-primary btn-sm" download="image.jpg">다운로드</a>
+          <button class="btn btn-secondary btn-sm" data-close="lightboxModal">닫기</button>
+        </div>
+      </div>
+      <img id="lightboxImg" alt="확대 이미지" />
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <!-- 로컬 전용 선택적 설정 (GitHub Pages에서는 무시됨) -->
+  <script src="./local-config.js" onerror="void(0)"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
