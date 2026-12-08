@@ -1,6 +1,7 @@
 package com.kkubunge.memorylog.ui
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -131,6 +132,28 @@ fun MemoryLogApp(
             showMessage("올바르지 않은 빠른 연결 링크입니다.")
         }
         onConsumeSetup()
+    }
+
+    // 시스템 뒤로가기(제스처/하드웨어 버튼) 처리: 메인 메모 화면에서만 앱 종료
+    val canNavigateBack = currentRoute !is ScreenRoute.Home || selectedTab != 0
+    BackHandler(enabled = canNavigateBack) {
+        when (val route = currentRoute) {
+            is ScreenRoute.Editor -> {
+                currentRoute = if (route.memoId != null) {
+                    ScreenRoute.Detail(route.memoId)
+                } else {
+                    selectedTab = 0
+                    ScreenRoute.Home
+                }
+            }
+            is ScreenRoute.Detail -> {
+                selectedTab = 0
+                currentRoute = ScreenRoute.Home
+            }
+            is ScreenRoute.Home -> {
+                selectedTab = 0
+            }
+        }
     }
 
     MemoryLogTheme {

@@ -1,6 +1,7 @@
 package com.kkubunge.memorylog.ui.editor
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -98,6 +99,9 @@ fun MemoEditorScreen(
     var isProcessingImage by remember { mutableStateOf(false) }
     var isSaving by remember { mutableStateOf(false) }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+
+    // 저장 중에는 실수로 뒤로가지 않도록 시스템 뒤로가기를 차단한다.
+    BackHandler(enabled = isSaving) {}
 
     // 외부 앱에서 공유받은 이미지 자동 첨부
     LaunchedEffect(initialImageUris) {
