@@ -126,9 +126,9 @@ fun MemoEditorScreen(
         if (initialImageUris.isNotEmpty()) {
             isProcessingImage = true
             for ((idx, uri) in initialImageUris.withIndex()) {
-                repository.prepareImageAttachment(uri, "shared_${idx + 1}.jpg").onSuccess {
-                    newAttachments.add(it)
-                }
+                repository.prepareImageAttachment(uri, "shared_${idx + 1}.jpg")
+                    .onSuccess { newAttachments.add(it) }
+                    .onFailure { onShowMessage("공유 이미지 처리 실패: ${it.message}") }
             }
             isProcessingImage = false
         }

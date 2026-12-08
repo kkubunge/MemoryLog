@@ -3,10 +3,14 @@ package com.kkubunge.memorylog.util
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
+import android.os.Build
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
 
 data class CompressedImageResult(
     val bytes: ByteArray,
@@ -24,13 +28,64 @@ object ImageCompressor {
         fallbackName: String,
     ): Result<CompressedImageResult> = runCatching {
         val resolver = context.contentResolver
+        val rawBytes = resolver.openInputStream(uri)?.use { it.readBytes() }
+            ?: throw IllegalStateException("이미지 파일을 열 수 없습니다.")
 
+        if (rawBytes.isEmpty()) {
+            throw IllegalStateException("비어 있는 이미지 파일입니다.")
+        }
+
+        val bitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            runCatching { decodeWithImageDecoder(rawBytes) }.getOrElse {
+                decodeWithBitmapFactory(rawBytes)
+            }
+        } else {
+            decodeWithBitmapFactory(rawBytes)
+        }
+
+        val finalBitmap = scaleDownIfNeeded(bitmap, MAX_DIMENSION_PX)
+        val output = ByteArrayOutputStream()
+        val compressedOk = finalBitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, output)
+        finalBitmap.recycle()
+
+        if (!compressedOk) {
+            throw IllegalStateException("이미지를 JPEG로 변환하지 못했습니다.")
+        }
+
+        val bytes = output.toByteArray()
+        val safeName = fallbackName.substringBeforeLast('.').ifBlank { "photo" } + ".jpg"
+        CompressedImageResult(
+            bytes = bytes,
+            fileName = safeName,
+            mimeType = "image/jpeg",
+        )
+    }
+
+    private fun decodeWithImageDecoder(rawBytes: ByteArray): Bitmap {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            throw IllegalStateException("ImageDecoder requires API 28+")
+        }
+        val source = ImageDecoder.createSource(ByteBuffer.wrap(rawBytes))
+        return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            val srcW = info.size.width
+            val srcH = info.size.height
+            val maxSide = maxOf(srcW, srcH)
+            if (maxSide > MAX_DIMENSION_PX && maxSide > 0) {
+                val ratio = MAX_DIMENSION_PX.toFloat() / maxSide.toFloat()
+                val targetW = (srcW * ratio).toInt().coerceAtLeast(1)
+                val targetH = (srcH * ratio).toInt().coerceAtLeast(1)
+                decoder.setTargetSize(targetW, targetH)
+            }
+        }
+    }
+
+    private fun decodeWithBitmapFactory(rawBytes: ByteArray): Bitmap {
         val boundsOpts = BitmapFactory.Options().apply {
             inJustDecodeBounds = true
         }
-        resolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(stream, null, boundsOpts)
-        } ?: throw IllegalStateException("이미지 파일을 열 수 없습니다.")
+        // inJustDecodeBounds=true 일 때는 항상 null을 반환하므로 반환값이 아닌 outWidth/outHeight를 확인한다.
+        BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, boundsOpts)
 
         val srcWidth = boundsOpts.outWidth
         val srcHeight = boundsOpts.outHeight
@@ -43,12 +98,11 @@ object ImageCompressor {
             inSampleSize = sampleSize
         }
 
-        val sampledBitmap = resolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(stream, null, decodeOpts)
-        } ?: throw IllegalStateException("이미지를 디코딩하지 못했습니다.")
+        val sampledBitmap = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decodeOpts)
+            ?: throw IllegalStateException("이미지를 디코딩하지 못했습니다.")
 
-        val rotationDegrees = readExifRotation(context, uri)
-        val rotatedBitmap = if (rotationDegrees != 0f) {
+        val rotationDegrees = readExifRotation(rawBytes)
+        return if (rotationDegrees != 0f) {
             val matrix = Matrix().apply { postRotate(rotationDegrees) }
             Bitmap.createBitmap(
                 sampledBitmap,
@@ -64,19 +118,6 @@ object ImageCompressor {
         } else {
             sampledBitmap
         }
-
-        val finalBitmap = scaleDownIfNeeded(rotatedBitmap, MAX_DIMENSION_PX)
-        val output = ByteArrayOutputStream()
-        finalBitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, output)
-        finalBitmap.recycle()
-
-        val bytes = output.toByteArray()
-        val safeName = fallbackName.substringBeforeLast('.').ifBlank { "photo" } + ".jpg"
-        CompressedImageResult(
-            bytes = bytes,
-            fileName = safeName,
-            mimeType = "image/jpeg",
-        )
     }
 
     private fun calculateInSampleSize(width: Int, height: Int, maxDim: Int): Int {
@@ -105,9 +146,9 @@ object ImageCompressor {
         return scaled
     }
 
-    private fun readExifRotation(context: Context, uri: Uri): Float {
+    private fun readExifRotation(rawBytes: ByteArray): Float {
         return runCatching {
-            context.contentResolver.openInputStream(uri)?.use { stream ->
+            ByteArrayInputStream(rawBytes).use { stream ->
                 val exif = ExifInterface(stream)
                 when (
                     exif.getAttributeInt(
@@ -120,7 +161,7 @@ object ImageCompressor {
                     ExifInterface.ORIENTATION_ROTATE_270 -> 270f
                     else -> 0f
                 }
-            } ?: 0f
+            }
         }.getOrDefault(0f)
     }
 }
