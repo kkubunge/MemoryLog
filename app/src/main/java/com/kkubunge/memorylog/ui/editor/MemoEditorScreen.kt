@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,7 +14,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,19 +27,24 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -60,6 +67,7 @@ import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
 import com.kkubunge.memorylog.data.MemoryLogRepository
 import com.kkubunge.memorylog.data.PendingImageAttachment
+import com.kkubunge.memorylog.model.CategoryDefaults
 import com.kkubunge.memorylog.model.MemoImageRef
 import com.kkubunge.memorylog.model.MemoItem
 import kotlinx.coroutines.launch
@@ -69,6 +77,7 @@ import java.io.File
 @Composable
 fun MemoEditorScreen(
     existingMemo: MemoItem?,
+    existingCategories: List<String>,
     initialText: String = "",
     initialImageUris: List<Uri> = emptyList(),
     repository: MemoryLogRepository,
@@ -83,6 +92,15 @@ fun MemoEditorScreen(
     var content by remember(existingMemo, initialText) {
         mutableStateOf(existingMemo?.content ?: initialText)
     }
+    var selectedCategory by remember(existingMemo) {
+        mutableStateOf(existingMemo?.category?.trim().orEmpty())
+    }
+    val customCategories = remember(existingCategories) {
+        mutableStateListOf<String>().apply { addAll(existingCategories) }
+    }
+    var showNewCategoryDialog by remember { mutableStateOf(false) }
+    var newCategoryInput by remember { mutableStateOf("") }
+
     var tagsText by remember(existingMemo) {
         mutableStateOf(existingMemo?.tags?.joinToString(", ").orEmpty())
     }
@@ -146,6 +164,40 @@ fun MemoEditorScreen(
         }
     }
 
+    val canSave = !isSaving && !isProcessingImage &&
+        (content.isNotBlank() || title.isNotBlank() || keptImages.isNotEmpty() || newAttachments.isNotEmpty())
+
+    fun submitSave() {
+        if (!canSave) return
+        scope.launch {
+            isSaving = true
+            val parsedTags = tagsText.split(",", "#")
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .distinct()
+            repository.saveMemo(
+                existingMemo = existingMemo,
+                title = title,
+                content = content,
+                category = selectedCategory,
+                tags = parsedTags,
+                pinned = pinned,
+                keptImages = keptImages.toList(),
+                newAttachments = newAttachments.toList(),
+                removedImages = removedImages.toList(),
+            ).fold(
+                onSuccess = { saved ->
+                    isSaving = false
+                    onSaved(saved)
+                },
+                onFailure = { err ->
+                    isSaving = false
+                    onShowMessage(err.message ?: "메모 저장 중 오류가 발생했습니다.")
+                },
+            )
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -161,37 +213,7 @@ fun MemoEditorScreen(
                     }
                 },
                 actions = {
-                    TextButton(
-                        enabled = !isSaving && !isProcessingImage && (content.isNotBlank() || title.isNotBlank() || keptImages.isNotEmpty() || newAttachments.isNotEmpty()),
-                        onClick = {
-                            scope.launch {
-                                isSaving = true
-                                val parsedTags = tagsText.split(",", "#")
-                                    .map { it.trim() }
-                                    .filter { it.isNotBlank() }
-                                    .distinct()
-                                repository.saveMemo(
-                                    existingMemo = existingMemo,
-                                    title = title,
-                                    content = content,
-                                    tags = parsedTags,
-                                    pinned = pinned,
-                                    keptImages = keptImages.toList(),
-                                    newAttachments = newAttachments.toList(),
-                                    removedImages = removedImages.toList(),
-                                ).fold(
-                                    onSuccess = { saved ->
-                                        isSaving = false
-                                        onSaved(saved)
-                                    },
-                                    onFailure = { err ->
-                                        isSaving = false
-                                        onShowMessage(err.message ?: "메모 저장 중 오류가 발생했습니다.")
-                                    },
-                                )
-                            }
-                        },
-                    ) {
+                    TextButton(enabled = canSave, onClick = { submitSave() }) {
                         if (isSaving) {
                             CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                         } else {
@@ -200,6 +222,65 @@ fun MemoEditorScreen(
                     }
                 },
             )
+        },
+        bottomBar = {
+            // 키보드(IME)가 올라오면 이 바가 키보드 바로 위로 이동하여 본문 입력 영역이 가려지지 않는다.
+            Surface(
+                tonalElevation = 4.dp,
+                shadowElevation = 4.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .imePadding(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = {
+                                galleryLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                )
+                            },
+                            enabled = !isSaving && !isProcessingImage,
+                        ) {
+                            Icon(Icons.Default.PhotoLibrary, contentDescription = "갤러리 사진")
+                        }
+                        IconButton(
+                            onClick = {
+                                val cameraDir = File(context.cacheDir, "camera").apply { mkdirs() }
+                                val photoFile = File(cameraDir, "cap_${System.currentTimeMillis()}.jpg")
+                                val uri = FileProvider.getUriForFile(
+                                    context,
+                                    "${context.packageName}.fileprovider",
+                                    photoFile,
+                                )
+                                pendingCameraUri = uri
+                                cameraLauncher.launch(uri)
+                            },
+                            enabled = !isSaving && !isProcessingImage,
+                        ) {
+                            Icon(Icons.Default.CameraAlt, contentDescription = "카메라 촬영")
+                        }
+                        IconButton(onClick = { pinned = !pinned }) {
+                            Icon(
+                                imageVector = if (pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                                contentDescription = "상단 고정",
+                                tint = if (pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
+                    Button(enabled = canSave, onClick = { submitSave() }) {
+                        Text(if (isSaving) "저장 중..." else "저장 및 동기화")
+                    }
+                }
+            }
         },
     ) { innerPadding ->
         Column(
@@ -210,6 +291,45 @@ fun MemoEditorScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // 카테고리 선택 행
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "카테고리",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FilterChip(
+                        selected = selectedCategory.isBlank(),
+                        onClick = { selectedCategory = "" },
+                        label = { Text(CategoryDefaults.UNCATEGORIZED) },
+                    )
+                    customCategories.forEach { cat ->
+                        FilterChip(
+                            selected = selectedCategory.equals(cat, ignoreCase = true),
+                            onClick = { selectedCategory = cat },
+                            label = { Text(cat) },
+                        )
+                    }
+                    AssistChip(
+                        onClick = {
+                            newCategoryInput = ""
+                            showNewCategoryDialog = true
+                        },
+                        leadingIcon = {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        },
+                        label = { Text("새 카테고리") },
+                    )
+                }
+            }
+
             OutlinedTextField(
                 value = title,
                 onValueChange = { title = it },
@@ -223,9 +343,8 @@ fun MemoEditorScreen(
                 onValueChange = { content = it },
                 label = { Text("메모 내용") },
                 placeholder = { Text("PC와 폰에서 바로 확인할 메모나 링크, 텍스트를 입력하세요...") },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 180.dp),
+                minLines = 7,
+                modifier = Modifier.fillMaxWidth(),
             )
 
             OutlinedTextField(
@@ -236,58 +355,6 @@ fun MemoEditorScreen(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "상단에 고정",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Switch(checked = pinned, onCheckedChange = { pinned = it })
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OutlinedButton(
-                    onClick = {
-                        galleryLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                        )
-                    },
-                    enabled = !isSaving && !isProcessingImage,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("갤러리 사진")
-                }
-
-                OutlinedButton(
-                    onClick = {
-                        val cameraDir = File(context.cacheDir, "camera").apply { mkdirs() }
-                        val photoFile = File(cameraDir, "cap_${System.currentTimeMillis()}.jpg")
-                        val uri = FileProvider.getUriForFile(
-                            context,
-                            "${context.packageName}.fileprovider",
-                            photoFile,
-                        )
-                        pendingCameraUri = uri
-                        cameraLauncher.launch(uri)
-                    },
-                    enabled = !isSaving && !isProcessingImage,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("카메라 촬영")
-                }
-            }
 
             if (isProcessingImage) {
                 Row(
@@ -344,42 +411,44 @@ fun MemoEditorScreen(
                     }
                 }
             }
-
-            Button(
-                onClick = {
-                    scope.launch {
-                        isSaving = true
-                        val parsedTags = tagsText.split(",", "#")
-                            .map { it.trim() }
-                            .filter { it.isNotBlank() }
-                            .distinct()
-                        repository.saveMemo(
-                            existingMemo = existingMemo,
-                            title = title,
-                            content = content,
-                            tags = parsedTags,
-                            pinned = pinned,
-                            keptImages = keptImages.toList(),
-                            newAttachments = newAttachments.toList(),
-                            removedImages = removedImages.toList(),
-                        ).fold(
-                            onSuccess = { saved ->
-                                isSaving = false
-                                onSaved(saved)
-                            },
-                            onFailure = { err ->
-                                isSaving = false
-                                onShowMessage(err.message ?: "메모 저장 중 오류가 발생했습니다.")
-                            },
-                        )
-                    }
-                },
-                enabled = !isSaving && !isProcessingImage && (content.isNotBlank() || title.isNotBlank() || keptImages.isNotEmpty() || newAttachments.isNotEmpty()),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(if (isSaving) "저장 및 동기화 중..." else "저장 및 동기화")
-            }
         }
+    }
+
+    if (showNewCategoryDialog) {
+        AlertDialog(
+            onDismissRequest = { showNewCategoryDialog = false },
+            title = { Text("새 카테고리 추가") },
+            text = {
+                OutlinedTextField(
+                    value = newCategoryInput,
+                    onValueChange = { newCategoryInput = it },
+                    label = { Text("카테고리 이름") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val trimmed = newCategoryInput.trim()
+                        if (trimmed.isNotBlank()) {
+                            if (customCategories.none { it.equals(trimmed, ignoreCase = true) }) {
+                                customCategories.add(trimmed)
+                            }
+                            selectedCategory = trimmed
+                        }
+                        showNewCategoryDialog = false
+                    },
+                ) {
+                    Text("추가")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNewCategoryDialog = false }) {
+                    Text("취소")
+                }
+            },
+        )
     }
 }
 

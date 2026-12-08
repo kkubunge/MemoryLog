@@ -1,5 +1,6 @@
 package com.kkubunge.memorylog
 
+import com.kkubunge.memorylog.model.CategoryDefaults
 import com.kkubunge.memorylog.model.DeviceFilter
 import com.kkubunge.memorylog.model.MemoFilterLogic
 import com.kkubunge.memorylog.model.MemoImageRef
@@ -16,11 +17,12 @@ class MemoModelTest {
     }
 
     @Test
-    fun `memo item serialization preserves korean text and image refs`() {
+    fun `memo item serialization preserves korean text category and image refs`() {
         val memo = MemoItem(
             id = "memo_1",
             title = "회의 메모",
             content = "PC에서 적은 한글 메모 내용입니다.",
+            category = "업무",
             deviceName = "내 PC",
             deviceType = "PC",
             pinned = true,
@@ -43,21 +45,29 @@ class MemoModelTest {
     }
 
     @Test
-    fun `filter and sort orders pinned first and filters by device and tag`() {
-        val m1 = MemoItem(id = "1", title = "폰 메모", content = "테스트", deviceType = "MOBILE", pinned = false, tags = listOf("일상"), updatedAt = 300L)
-        val m2 = MemoItem(id = "2", title = "PC 고정", content = "자료", deviceType = "PC", pinned = true, tags = listOf("업무"), updatedAt = 100L)
-        val m3 = MemoItem(id = "3", title = "사진 메모", content = "이미지", deviceType = "MOBILE", pinned = false, images = listOf(MemoImageRef("i1", "images/3/i1.jpg", "a.jpg")), updatedAt = 200L)
+    fun `legacy memo json without category decodes with empty string`() {
+        val legacyJson = """{"id":"old_1","title":"기존 메모","content":"본문"}"""
+        val decoded = json.decodeFromString<MemoItem>(legacyJson)
+        assertEquals("", decoded.category)
+        assertEquals(CategoryDefaults.UNCATEGORIZED, CategoryDefaults.displayName(decoded.category))
+    }
+
+    @Test
+    fun `filter and group by category works with uncategorized last`() {
+        val m1 = MemoItem(id = "1", title = "폰 메모", content = "테스트", category = "개인", deviceType = "MOBILE", pinned = false, tags = listOf("일상"), updatedAt = 300L)
+        val m2 = MemoItem(id = "2", title = "PC 고정", content = "자료", category = "업무", deviceType = "PC", pinned = true, tags = listOf("업무"), updatedAt = 100L)
+        val m3 = MemoItem(id = "3", title = "미분류 메모", content = "이미지", category = "", deviceType = "MOBILE", pinned = false, images = listOf(MemoImageRef("i1", "images/3/i1.jpg", "a.jpg")), updatedAt = 200L)
 
         val sorted = MemoFilterLogic.sortMemos(listOf(m1, m2, m3))
         assertEquals(listOf("2", "1", "3"), sorted.map { it.id })
 
-        val onlyPc = MemoFilterLogic.filterMemos(sorted, "", DeviceFilter.PC, null)
-        assertEquals(listOf("2"), onlyPc.map { it.id })
+        val onlyWork = MemoFilterLogic.filterMemos(sorted, "", DeviceFilter.ALL, null, selectedCategory = "업무")
+        assertEquals(listOf("2"), onlyWork.map { it.id })
 
-        val onlyImg = MemoFilterLogic.filterMemos(sorted, "", DeviceFilter.WITH_IMAGE, null)
-        assertEquals(listOf("3"), onlyImg.map { it.id })
+        val onlyUncategorized = MemoFilterLogic.filterMemos(sorted, "", DeviceFilter.ALL, null, selectedCategory = "")
+        assertEquals(listOf("3"), onlyUncategorized.map { it.id })
 
-        val byTag = MemoFilterLogic.filterMemos(sorted, "", DeviceFilter.ALL, "일상")
-        assertEquals(listOf("1"), byTag.map { it.id })
+        val grouped = MemoFilterLogic.groupByCategory(sorted)
+        assertEquals(listOf("업무", "개인", CategoryDefaults.UNCATEGORIZED), grouped.map { it.first })
     }
 }

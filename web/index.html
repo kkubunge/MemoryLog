@@ -55,6 +55,14 @@
           <button class="chip" data-filter="PC">PC</button>
         </div>
 
+        <div class="category-bar-wrap">
+          <div class="category-bar" id="categoryBar"></div>
+          <label class="group-toggle" title="카테고리별로 묶어서 보기">
+            <input type="checkbox" id="groupByCategoryCheckbox" />
+            <span>카테고리 묶기</span>
+          </label>
+        </div>
+
         <div class="tag-bar" id="tagBar"></div>
 
         <div id="memoList" class="memo-list"></div>
@@ -84,6 +92,14 @@
               <button id="copyAllBtn" class="btn btn-outline btn-sm" type="button">전체 복사</button>
               <button id="deleteMemoBtn" class="btn btn-danger btn-sm hidden" type="button">삭제</button>
             </div>
+          </div>
+
+          <div class="category-row">
+            <label class="category-select-label">
+              <span>카테고리</span>
+              <select id="categorySelect" class="category-select"></select>
+            </label>
+            <button id="addCategoryBtn" class="btn btn-outline btn-sm" type="button">+ 새 카테고리</button>
           </div>
 
           <input id="titleInput" class="title-input" type="text" placeholder="제목 (선택)" />

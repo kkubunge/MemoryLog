@@ -238,6 +238,7 @@ class MemoryLogRepository(
         existingMemo: MemoItem?,
         title: String,
         content: String,
+        category: String = "",
         tags: List<String>,
         pinned: Boolean,
         keptImages: List<MemoImageRef>,
@@ -269,6 +270,7 @@ class MemoryLogRepository(
             id = memoId,
             title = title.trim(),
             content = content.trim(),
+            category = category.trim(),
             deviceName = existingMemo?.deviceName?.takeIf { existingMemo.deviceType != "MOBILE" }
                 ?: currentSettings.deviceName.ifBlank { defaultDeviceName() },
             deviceType = if (existingMemo != null && existingMemo.deviceType == "PC") "PC" else "MOBILE",
@@ -361,8 +363,23 @@ class MemoryLogRepository(
             existingMemo = memo,
             title = memo.title,
             content = memo.content,
+            category = memo.category,
             tags = memo.tags,
             pinned = !memo.pinned,
+            keptImages = memo.images,
+            newAttachments = emptyList(),
+            removedImages = emptyList(),
+        )
+    }
+
+    suspend fun updateCategory(memo: MemoItem, newCategory: String): Result<MemoItem> {
+        return saveMemo(
+            existingMemo = memo,
+            title = memo.title,
+            content = memo.content,
+            category = newCategory.trim(),
+            tags = memo.tags,
+            pinned = memo.pinned,
             keptImages = memo.images,
             newAttachments = emptyList(),
             removedImages = emptyList(),

@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Smartphone
@@ -40,10 +41,12 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -72,6 +75,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.kkubunge.memorylog.data.MemoryLogRepository
+import com.kkubunge.memorylog.model.CategoryDefaults
 import com.kkubunge.memorylog.model.MemoImageRef
 import com.kkubunge.memorylog.model.MemoItem
 import com.kkubunge.memorylog.ui.feed.copyToClipboard
@@ -81,20 +85,24 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun MemoDetailScreen(
     memo: MemoItem,
+    allCategories: List<String>,
     repository: MemoryLogRepository,
     onBack: () -> Unit,
     onEdit: (MemoItem) -> Unit,
     onTogglePin: (MemoItem) -> Unit,
+    onChangeCategory: (MemoItem, String) -> Unit,
     onDeleted: () -> Unit,
     onShowMessage: (String) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var showDeleteDialog by remember { mutableStateOf(false) }
+    var showCategoryDialog by remember { mutableStateOf(false) }
+    var customCategoryInput by remember { mutableStateOf("") }
     var zoomedImage by remember { mutableStateOf<Pair<MemoImageRef, File>?>(null) }
 
     val extractedUrls = remember(memo.content) {
@@ -174,6 +182,34 @@ fun MemoDetailScreen(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+
+            Surface(
+                color = MaterialTheme.colorScheme.tertiaryContainer,
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.clickable {
+                    customCategoryInput = ""
+                    showCategoryDialog = true
+                },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Folder,
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp),
+                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                    )
+                    Text(
+                        text = "카테고리: ${CategoryDefaults.displayName(memo.category)} (변경)",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    )
+                }
             }
 
             if (memo.title.isNotBlank()) {
@@ -309,6 +345,65 @@ fun MemoDetailScreen(
                 }
             }
         }
+    }
+
+    if (showCategoryDialog) {
+        AlertDialog(
+            onDismissRequest = { showCategoryDialog = false },
+            title = { Text("카테고리 변경") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    androidx.compose.foundation.layout.FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        FilterChip(
+                            selected = memo.category.isBlank(),
+                            onClick = {
+                                showCategoryDialog = false
+                                onChangeCategory(memo, "")
+                            },
+                            label = { Text(CategoryDefaults.UNCATEGORIZED) },
+                        )
+                        allCategories.forEach { cat ->
+                            FilterChip(
+                                selected = memo.category.equals(cat, ignoreCase = true),
+                                onClick = {
+                                    showCategoryDialog = false
+                                    onChangeCategory(memo, cat)
+                                },
+                                label = { Text(cat) },
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = customCategoryInput,
+                        onValueChange = { customCategoryInput = it },
+                        label = { Text("새 카테고리 직접 입력") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val trimmed = customCategoryInput.trim()
+                        if (trimmed.isNotBlank()) {
+                            showCategoryDialog = false
+                            onChangeCategory(memo, trimmed)
+                        }
+                    },
+                ) {
+                    Text("적용")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCategoryDialog = false }) {
+                    Text("닫기")
+                }
+            },
+        )
     }
 
     if (showDeleteDialog) {

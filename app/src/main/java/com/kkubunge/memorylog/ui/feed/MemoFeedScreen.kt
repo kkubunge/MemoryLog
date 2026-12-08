@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,6 +26,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.FolderCopy
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Refresh
@@ -34,6 +37,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.filled.SyncProblem
+import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -53,6 +57,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -66,6 +71,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.kkubunge.memorylog.data.MemoryLogRepository
+import com.kkubunge.memorylog.model.CategoryDefaults
 import com.kkubunge.memorylog.model.DeviceFilter
 import com.kkubunge.memorylog.model.MemoFilterLogic
 import com.kkubunge.memorylog.model.MemoImageRef
@@ -103,13 +109,42 @@ fun MemoFeedScreen(
     var showSearch by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var deviceFilter by remember { mutableStateOf(DeviceFilter.ALL) }
+    var selectedCategory by remember { mutableStateOf<String?>(null) }
     var selectedTag by remember { mutableStateOf<String?>(null) }
+    var groupByCategory by remember { mutableStateOf(false) }
+    val collapsedCategories = remember { mutableStateMapOf<String, Boolean>() }
+
+    // 실제 메모가 존재하는 카테고리 목록 + 건수
+    val categoryCounts = remember(memos) {
+        val counts = linkedMapOf<String, Int>()
+        for (memo in memos) {
+            val key = memo.category.trim()
+            counts[key] = (counts[key] ?: 0) + 1
+        }
+        val presetOrder = CategoryDefaults.presets.withIndex().associate { it.value to it.index }
+        counts.entries.sortedWith(
+            compareBy<Map.Entry<String, Int>>(
+                { it.key.isBlank() },
+                { presetOrder[it.key] ?: Int.MAX_VALUE },
+                { it.key },
+            ),
+        ).map { it.key to it.value }
+    }
 
     val allTags = remember(memos) {
         memos.flatMap { it.tags }.distinct().sorted()
     }
-    val filteredMemos = remember(memos, searchQuery, deviceFilter, selectedTag) {
-        MemoFilterLogic.filterMemos(memos, searchQuery, deviceFilter, selectedTag)
+    val filteredMemos = remember(memos, searchQuery, deviceFilter, selectedTag, selectedCategory) {
+        MemoFilterLogic.filterMemos(
+            memos = memos,
+            query = searchQuery,
+            deviceFilter = deviceFilter,
+            selectedTag = selectedTag,
+            selectedCategory = selectedCategory,
+        )
+    }
+    val groupedMemos = remember(filteredMemos, groupByCategory) {
+        if (groupByCategory) MemoFilterLogic.groupByCategory(filteredMemos) else emptyList()
     }
 
     val isSyncing = syncStatus is SyncStatus.Syncing
@@ -137,6 +172,20 @@ fun MemoFeedScreen(
                 }
             },
             actions = {
+                IconButton(
+                    onClick = {
+                        groupByCategory = !groupByCategory
+                        onShowMessage(
+                            if (groupByCategory) "카테고리별 묶어보기" else "최신순 목록 보기",
+                        )
+                    },
+                ) {
+                    Icon(
+                        imageVector = if (groupByCategory) Icons.Default.ViewAgenda else Icons.Default.FolderCopy,
+                        contentDescription = "카테고리별 보기 전환",
+                        tint = if (groupByCategory) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 IconButton(onClick = { showSearch = !showSearch }) {
                     Icon(
                         imageVector = if (showSearch) Icons.Default.Close else Icons.Default.Search,
@@ -160,7 +209,7 @@ fun MemoFeedScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 4.dp),
-                placeholder = { Text("제목, 본문, 태그, 기기명 검색...") },
+                placeholder = { Text("제목, 본문, 카테고리, 태그, 기기 검색...") },
                 singleLine = true,
                 trailingIcon = {
                     if (searchQuery.isNotEmpty()) {
@@ -172,12 +221,46 @@ fun MemoFeedScreen(
             )
         }
 
-        // 필터 칩 행
+        // 카테고리 필터 칩 행
+        if (categoryCounts.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterChip(
+                    selected = selectedCategory == null,
+                    onClick = { selectedCategory = null },
+                    label = { Text("전체 (${memos.size})") },
+                )
+                categoryCounts.forEach { (catKey, count) ->
+                    val label = CategoryDefaults.displayName(catKey)
+                    FilterChip(
+                        selected = selectedCategory == catKey,
+                        onClick = {
+                            selectedCategory = if (selectedCategory == catKey) null else catKey
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Folder,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp),
+                            )
+                        },
+                        label = { Text("$label ($count)") },
+                    )
+                }
+            }
+        }
+
+        // 기기·속성·태그 필터 칩 행
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 6.dp),
+                .padding(horizontal = 16.dp, vertical = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             DeviceFilter.entries.forEach { filter ->
@@ -292,6 +375,77 @@ fun MemoFeedScreen(
                             }
                         }
                     }
+                } else if (groupByCategory) {
+                    groupedMemos.forEach { (categoryName, catMemos) ->
+                        val isCollapsed = collapsedCategories[categoryName] == true
+                        item(key = "header_$categoryName") {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        collapsedCategories[categoryName] = !isCollapsed
+                                    },
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Folder,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Text(
+                                            text = categoryName,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        Text(
+                                            text = "${catMemos.size}건",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = if (isCollapsed) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
+                                        contentDescription = if (isCollapsed) "펼치기" else "접기",
+                                    )
+                                }
+                            }
+                        }
+
+                        if (!isCollapsed) {
+                            items(catMemos, key = { "${categoryName}_${it.id}" }) { memo ->
+                                MemoCard(
+                                    memo = memo,
+                                    repository = repository,
+                                    onClick = { onOpenMemo(memo) },
+                                    onTogglePin = { onTogglePin(memo) },
+                                    onCopy = {
+                                        val textToCopy = buildString {
+                                            if (memo.title.isNotBlank()) {
+                                                append(memo.title)
+                                                append("\n\n")
+                                            }
+                                            append(memo.content)
+                                        }.trim()
+                                        copyToClipboard(context, textToCopy)
+                                        onShowMessage("메모 내용을 클립보드에 복사했습니다.")
+                                    },
+                                )
+                            }
+                        }
+                    }
                 } else {
                     items(filteredMemos, key = { it.id }) { memo ->
                         MemoCard(
@@ -347,6 +501,7 @@ private fun MemoCard(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f),
                 ) {
                     Surface(
                         color = if (memo.deviceType.equals("PC", ignoreCase = true)) {
@@ -374,9 +529,29 @@ private fun MemoCard(
                                 text = memo.deviceName.ifBlank { memo.deviceType },
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
+
+                    if (memo.category.isNotBlank()) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            shape = RoundedCornerShape(8.dp),
+                        ) {
+                            Text(
+                                text = memo.category,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+
                     Text(
                         text = formatRelativeTime(memo.updatedAt),
                         style = MaterialTheme.typography.labelSmall,

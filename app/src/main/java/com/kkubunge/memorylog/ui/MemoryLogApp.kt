@@ -29,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.kkubunge.memorylog.data.MemoryLogRepository
+import com.kkubunge.memorylog.model.CategoryDefaults
 import com.kkubunge.memorylog.model.MemoItem
 import com.kkubunge.memorylog.ui.detail.MemoDetailScreen
 import com.kkubunge.memorylog.ui.editor.MemoEditorScreen
@@ -65,6 +66,7 @@ fun MemoryLogApp(
     val snackbarHostState = remember { SnackbarHostState() }
 
     val memos by repository.memos.collectAsState()
+    val allCategories = remember(memos) { CategoryDefaults.allSelectableCategories(memos) }
     val settings by repository.settings.collectAsState()
     val syncStatus by repository.syncStatus.collectAsState()
     val lastSyncedAt by repository.lastSyncedAt.collectAsState()
@@ -163,6 +165,7 @@ fun MemoryLogApp(
                 Box(modifier = Modifier.fillMaxSize()) {
                     MemoEditorScreen(
                         existingMemo = targetMemo,
+                        existingCategories = allCategories,
                         initialText = route.initialText,
                         initialImageUris = route.initialImageUris,
                         repository = repository,
@@ -191,11 +194,21 @@ fun MemoryLogApp(
                     Box(modifier = Modifier.fillMaxSize()) {
                         MemoDetailScreen(
                             memo = memo,
+                            allCategories = allCategories,
                             repository = repository,
                             onBack = { currentRoute = ScreenRoute.Home },
                             onEdit = { target -> currentRoute = ScreenRoute.Editor(memoId = target.id) },
                             onTogglePin = { target ->
                                 scope.launch { repository.togglePin(target) }
+                            },
+                            onChangeCategory = { target, newCat ->
+                                scope.launch {
+                                    repository.updateCategory(target, newCat).onSuccess {
+                                        showMessage("카테고리를 '${CategoryDefaults.displayName(newCat)}'(으)로 변경했습니다.")
+                                    }.onFailure { err ->
+                                        showMessage(err.message ?: "카테고리 변경 실패")
+                                    }
+                                }
                             },
                             onDeleted = { currentRoute = ScreenRoute.Home },
                             onShowMessage = showMessage,

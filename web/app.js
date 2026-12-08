@@ -4,6 +4,8 @@
   const IDB_STORE = "kv";
   const DEFAULT_REPO = "kkubunge/MemoryLog-Data";
   const DEFAULT_BRANCH = "main";
+  const CATEGORY_PRESETS = ["업무", "개인", "아이디어", "링크/자료", "쇼핑/할일", "일기"];
+  const UNCATEGORIZED_LABEL = "미분류";
 
   const els = {
     syncStatusText: document.getElementById("syncStatusText"),
@@ -16,6 +18,8 @@
     themeBtn: document.getElementById("themeBtn"),
     searchInput: document.getElementById("searchInput"),
     filterBar: document.getElementById("filterBar"),
+    categoryBar: document.getElementById("categoryBar"),
+    groupByCategoryCheckbox: document.getElementById("groupByCategoryCheckbox"),
     tagBar: document.getElementById("tagBar"),
     memoList: document.getElementById("memoList"),
     emptyNotice: document.getElementById("emptyNotice"),
@@ -25,6 +29,8 @@
     pinnedInput: document.getElementById("pinnedInput"),
     copyAllBtn: document.getElementById("copyAllBtn"),
     deleteMemoBtn: document.getElementById("deleteMemoBtn"),
+    categorySelect: document.getElementById("categorySelect"),
+    addCategoryBtn: document.getElementById("addCategoryBtn"),
     titleInput: document.getElementById("titleInput"),
     contentInput: document.getElementById("contentInput"),
     tagsInput: document.getElementById("tagsInput"),
@@ -220,6 +226,9 @@
     imageBlobUrls: new Map(),
     selectedMemoId: null,
     filter: "ALL",
+    selectedCategory: null, // null = 전체, "" = 미분류, string = 해당 카테고리
+    groupByCategory: false,
+    customCategories: [],
     selectedTag: null,
     searchQuery: "",
     keptImages: [],
@@ -470,9 +479,76 @@
     renderEditorImages();
   }
 
+  function getAllCategories() {
+    const set = new Set([...CATEGORY_PRESETS, ...state.customCategories]);
+    state.memos.forEach((m) => {
+      const cat = (m.category || "").trim();
+      if (cat) set.add(cat);
+    });
+    return [...set];
+  }
+
+  function renderCategorySelect(selectedValue = "") {
+    const currentVal = selectedValue.trim();
+    const cats = getAllCategories();
+    if (currentVal && !cats.includes(currentVal)) cats.push(currentVal);
+
+    els.categorySelect.innerHTML = "";
+    const noneOpt = document.createElement("option");
+    noneOpt.value = "";
+    noneOpt.textContent = UNCATEGORIZED_LABEL;
+    els.categorySelect.appendChild(noneOpt);
+
+    cats.forEach((cat) => {
+      const opt = document.createElement("option");
+      opt.value = cat;
+      opt.textContent = cat;
+      els.categorySelect.appendChild(opt);
+    });
+    els.categorySelect.value = currentVal;
+  }
+
   function renderMemoList() {
     const q = state.searchQuery.trim().toLowerCase();
     const allTags = [...new Set(state.memos.flatMap((m) => m.tags || []))].sort();
+
+    // 카테고리 바 렌더링 (메모가 있는 카테고리 + 건수)
+    const catCounts = new Map();
+    state.memos.forEach((m) => {
+      const c = (m.category || "").trim();
+      catCounts.set(c, (catCounts.get(c) || 0) + 1);
+    });
+    const sortedCats = [...catCounts.keys()].sort((a, b) => {
+      if (!a && b) return 1;
+      if (a && !b) return -1;
+      const idxA = CATEGORY_PRESETS.indexOf(a);
+      const idxB = CATEGORY_PRESETS.indexOf(b);
+      if (idxA !== -1 && idxB !== -1) return idxA - idxB;
+      if (idxA !== -1) return -1;
+      if (idxB !== -1) return 1;
+      return a.localeCompare(b, "ko");
+    });
+
+    els.categoryBar.innerHTML = "";
+    const allCatBtn = document.createElement("button");
+    allCatBtn.className = `chip ${state.selectedCategory === null ? "active" : ""}`;
+    allCatBtn.textContent = `전체 (${state.memos.length})`;
+    allCatBtn.onclick = () => {
+      state.selectedCategory = null;
+      renderMemoList();
+    };
+    els.categoryBar.appendChild(allCatBtn);
+
+    sortedCats.forEach((catKey) => {
+      const btn = document.createElement("button");
+      btn.className = `chip ${state.selectedCategory === catKey ? "active" : ""}`;
+      btn.textContent = `📁 ${catKey || UNCATEGORIZED_LABEL} (${catCounts.get(catKey)})`;
+      btn.onclick = () => {
+        state.selectedCategory = state.selectedCategory === catKey ? null : catKey;
+        renderMemoList();
+      };
+      els.categoryBar.appendChild(btn);
+    });
 
     els.tagBar.innerHTML = "";
     allTags.forEach((tag) => {
@@ -491,9 +567,13 @@
       if (state.filter === "WITH_IMAGE" && !(m.images && m.images.length)) return false;
       if (state.filter === "MOBILE" && (m.deviceType || "").toUpperCase() !== "MOBILE") return false;
       if (state.filter === "PC" && (m.deviceType || "").toUpperCase() !== "PC") return false;
+      if (state.selectedCategory !== null) {
+        const mc = (m.category || "").trim();
+        if (mc !== state.selectedCategory) return false;
+      }
       if (state.selectedTag && !(m.tags || []).includes(state.selectedTag)) return false;
       if (q) {
-        const hay = `${m.title || ""} ${m.content || ""} ${m.deviceName || ""} ${(m.tags || []).join(" ")}`.toLowerCase();
+        const hay = `${m.title || ""} ${m.content || ""} ${m.category || ""} ${m.deviceName || ""} ${(m.tags || []).join(" ")}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -510,11 +590,12 @@
       return;
     }
 
-    filtered.forEach((memo) => {
+    function appendMemoCard(memo) {
       const item = document.createElement("div");
       item.className = `memo-item ${state.selectedMemoId === memo.id ? "selected" : ""}`;
       const devIcon = (memo.deviceType || "").toUpperCase() === "PC" ? "💻" : "📱";
       const pinMark = memo.pinned ? "📌 " : "";
+      const catBadge = memo.category ? `<span class="cat-badge">${escapeHtml(memo.category)}</span>` : "";
       const imgCount = memo.images?.length ? ` · 🖼 ${memo.images.length}` : "";
       const timeStr = new Date(memo.updatedAt || memo.createdAt || Date.now()).toLocaleString("ko-KR", {
         month: "2-digit",
@@ -525,7 +606,7 @@
 
       item.innerHTML = `
         <div class="memo-item-top">
-          <span>${pinMark}${devIcon} ${escapeHtml(memo.deviceName || memo.deviceType || "Device")}${imgCount}</span>
+          <span>${pinMark}${devIcon} ${escapeHtml(memo.deviceName || memo.deviceType || "Device")}${catBadge}${imgCount}</span>
           <span>${timeStr}</span>
         </div>
         <div class="memo-item-title">${escapeHtml(memo.title || "(제목 없음)")}</div>
@@ -533,7 +614,36 @@
       `;
       item.onclick = () => loadMemoIntoEditor(memo);
       els.memoList.appendChild(item);
-    });
+    }
+
+    if (state.groupByCategory) {
+      const groups = new Map();
+      filtered.forEach((m) => {
+        const key = (m.category || "").trim();
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(m);
+      });
+      const keys = [...groups.keys()].sort((a, b) => {
+        if (!a && b) return 1;
+        if (a && !b) return -1;
+        const idxA = CATEGORY_PRESETS.indexOf(a);
+        const idxB = CATEGORY_PRESETS.indexOf(b);
+        if (idxA !== -1 && idxB !== -1) return idxA - idxB;
+        if (idxA !== -1) return -1;
+        if (idxB !== -1) return 1;
+        return a.localeCompare(b, "ko");
+      });
+      keys.forEach((key) => {
+        const list = groups.get(key);
+        const header = document.createElement("div");
+        header.className = "category-section-header";
+        header.innerHTML = `<span>📁 ${escapeHtml(key || UNCATEGORIZED_LABEL)}</span><span class="muted">${list.length}건</span>`;
+        els.memoList.appendChild(header);
+        list.forEach(appendMemoCard);
+      });
+    } else {
+      filtered.forEach(appendMemoCard);
+    }
   }
 
   function loadMemoIntoEditor(memo) {
@@ -544,6 +654,7 @@
       state.newImages = [];
       els.memoDeviceBadge.textContent = `💻 ${state.settings.deviceName || "내 PC"}`;
       els.memoTimeText.textContent = "새 메모 작성";
+      renderCategorySelect(state.selectedCategory || "");
       els.titleInput.value = "";
       els.contentInput.value = "";
       els.tagsInput.value = "";
@@ -557,6 +668,7 @@
       const devIcon = (memo.deviceType || "").toUpperCase() === "PC" ? "💻" : "📱";
       els.memoDeviceBadge.textContent = `${devIcon} ${memo.deviceName || memo.deviceType}`;
       els.memoTimeText.textContent = new Date(memo.updatedAt || memo.createdAt).toLocaleString("ko-KR");
+      renderCategorySelect(memo.category || "");
       els.titleInput.value = memo.title || "";
       els.contentInput.value = memo.content || "";
       els.tagsInput.value = (memo.tags || []).join(", ");
@@ -673,6 +785,7 @@
         id: memoId,
         title,
         content,
+        category: (els.categorySelect.value || "").trim(),
         deviceName: existing ? existing.deviceName : state.settings.deviceName || "내 PC",
         deviceType: existing ? existing.deviceType : "PC",
         pinned: els.pinnedInput.checked,
@@ -780,6 +893,21 @@
   els.openSettingsFromNotice.onclick = openSettingsModal;
   els.phoneConnectBtn.onclick = openPhoneModal;
   els.bookmarkLoginBtn.onclick = openPhoneModal;
+
+  els.groupByCategoryCheckbox.onchange = (e) => {
+    state.groupByCategory = e.target.checked;
+    renderMemoList();
+  };
+
+  els.addCategoryBtn.onclick = () => {
+    const name = prompt("새 카테고리 이름을 입력하세요:");
+    const trimmed = (name || "").trim();
+    if (!trimmed) return;
+    if (!state.customCategories.includes(trimmed)) {
+      state.customCategories.push(trimmed);
+    }
+    renderCategorySelect(trimmed);
+  };
 
   els.applyQuickCodeBtn.onclick = () => {
     const decoded = decodeSetupCode(els.cfgQuickCode.value);

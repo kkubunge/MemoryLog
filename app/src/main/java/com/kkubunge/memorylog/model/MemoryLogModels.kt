@@ -17,6 +17,7 @@ data class MemoItem(
     val id: String,
     val title: String = "",
     val content: String = "",
+    val category: String = "",
     val deviceName: String = "Android",
     val deviceType: String = "MOBILE",
     val pinned: Boolean = false,
@@ -67,6 +68,23 @@ sealed interface SyncStatus {
     data object NeedsConfig : SyncStatus
 }
 
+object CategoryDefaults {
+    val presets = listOf("업무", "개인", "아이디어", "링크/자료", "쇼핑/할일", "일기")
+    const val UNCATEGORIZED = "미분류"
+
+    fun displayName(raw: String): String = raw.trim().ifBlank { UNCATEGORIZED }
+
+    fun allSelectableCategories(memos: List<MemoItem>): List<String> {
+        val result = linkedSetOf<String>()
+        result.addAll(presets)
+        for (memo in memos) {
+            val cat = memo.category.trim()
+            if (cat.isNotBlank()) result.add(cat)
+        }
+        return result.toList()
+    }
+}
+
 object MemoFilterLogic {
     fun sortMemos(memos: List<MemoItem>): List<MemoItem> {
         return memos.sortedWith(
@@ -81,6 +99,7 @@ object MemoFilterLogic {
         query: String,
         deviceFilter: DeviceFilter,
         selectedTag: String?,
+        selectedCategory: String? = null,
     ): List<MemoItem> {
         val trimmedQuery = query.trim().lowercase()
         return sortMemos(memos).filter { memo ->
@@ -91,14 +110,37 @@ object MemoFilterLogic {
                 DeviceFilter.MOBILE -> memo.deviceType.equals("MOBILE", ignoreCase = true)
                 DeviceFilter.PC -> memo.deviceType.equals("PC", ignoreCase = true)
             }
+            val matchesCategory = when (selectedCategory) {
+                null -> true
+                "" -> memo.category.isBlank()
+                else -> memo.category.trim().equals(selectedCategory.trim(), ignoreCase = true)
+            }
             val matchesTag = selectedTag.isNullOrBlank() ||
                 memo.tags.any { it.equals(selectedTag, ignoreCase = true) }
             val matchesQuery = trimmedQuery.isEmpty() ||
                 memo.title.lowercase().contains(trimmedQuery) ||
                 memo.content.lowercase().contains(trimmedQuery) ||
+                memo.category.lowercase().contains(trimmedQuery) ||
                 memo.deviceName.lowercase().contains(trimmedQuery) ||
                 memo.tags.any { it.lowercase().contains(trimmedQuery) }
-            matchesDevice && matchesTag && matchesQuery
+            matchesDevice && matchesCategory && matchesTag && matchesQuery
+        }
+    }
+
+    fun groupByCategory(memos: List<MemoItem>): List<Pair<String, List<MemoItem>>> {
+        val sorted = sortMemos(memos)
+        val grouped = sorted.groupBy { it.category.trim() }
+        val presetOrder = CategoryDefaults.presets.withIndex().associate { it.value to it.index }
+
+        val keys = grouped.keys.sortedWith(
+            compareBy<String>(
+                { it.isBlank() }, // 미분류("")는 항상 맨 뒤
+                { presetOrder[it] ?: Int.MAX_VALUE },
+                { it },
+            ),
+        )
+        return keys.map { key ->
+            CategoryDefaults.displayName(key) to grouped.getValue(key)
         }
     }
 }
