@@ -1,7 +1,7 @@
 # 빌드 실패 로그
 
-- commit: `d17f231cff79ffd1da429b04850b9dc5e8216aa6`
-- run: https://github.com/kkubunge/MemoryLog/actions/runs/47773391647
+- commit: `f696f2de06e896cfae2ced302c8a87a2b02183da`
+- run: https://github.com/kkubunge/MemoryLog/actions/runs/48433058202
 
 ## 주요 오류 요약
 ```
@@ -12,17 +12,18 @@
 > Task :app:generateDebugResValues FROM-CACHE
 > Task :app:checkDebugAarMetadata
 > Task :app:mapDebugSourceSetPaths
-> Task :app:generateDebugResources
-> Task :app:packageDebugResources
+> Task :app:generateDebugResources FROM-CACHE
+> Task :app:mergeDebugResources FROM-CACHE
+> Task :app:packageDebugResources FROM-CACHE
+> Task :app:parseDebugLocalResources FROM-CACHE
 > Task :app:createDebugCompatibleScreenManifests
 > Task :app:extractDeepLinksDebug FROM-CACHE
-> Task :app:mergeDebugResources
-> Task :app:parseDebugLocalResources
 > Task :app:processDebugMainManifest
 > Task :app:processDebugManifest
 > Task :app:javaPreCompileDebug FROM-CACHE
 > Task :app:preDebugUnitTestBuild UP-TO-DATE
 > Task :app:javaPreCompileDebugUnitTest FROM-CACHE
+> Task :app:processDebugManifestForPackage
 > Task :app:mergeDebugNativeDebugMetadata NO-SOURCE
 > Task :app:mergeDebugShaders
 > Task :app:compileDebugShaders NO-SOURCE
@@ -32,17 +33,21 @@
 > Task :app:desugarDebugFileDependencies FROM-CACHE
 > Task :app:mergeDebugJniLibFolders
 > Task :app:checkDebugDuplicateClasses
-> Task :app:mergeDebugNativeLibs
-> Task :app:processDebugManifestForPackage
-> Task :app:mergeExtDexDebug
-> Task :app:mergeLibDexDebug
 > Task :app:validateSigningDebug
+> Task :app:mergeDebugNativeLibs
+> Task :app:mergeExtDexDebug FROM-CACHE
+> Task :app:processDebugResources
+> Task :app:mergeLibDexDebug FROM-CACHE
 > Task :app:writeDebugAppMetadata
 > Task :app:stripDebugDebugSymbols
 > Task :app:writeDebugSigningConfigVersions
-> Task :app:processDebugResources
+> Task :app:compileDebugKotlin
+e: The daemon has terminated unexpectedly on startup attempt #1 with error code: 0. The daemon process output:
+e: file:///home/runner/work/MemoryLog/MemoryLog/app/src/main/java/com/kkubunge/memorylog/util/MarkdownParser.kt:62:17 The feature "break continue in inline lambdas" is experimental and should be enabled explicitly
+e: file:///home/runner/work/MemoryLog/MemoryLog/app/src/main/java/com/kkubunge/memorylog/util/MarkdownParser.kt:102:17 The feature "break continue in inline lambdas" is experimental and should be enabled explicitly
+e: file:///home/runner/work/MemoryLog/MemoryLog/app/src/main/java/com/kkubunge/memorylog/util/MarkdownParser.kt:109:17 The feature "break continue in inline lambdas" is experimental and should be enabled explicitly
+e: file:///home/runner/work/MemoryLog/MemoryLog/app/src/main/java/com/kkubunge/memorylog/util/MarkdownParser.kt:116:17 The feature "break continue in inline lambdas" is experimental and should be enabled explicitly
 > Task :app:compileDebugKotlin FAILED
-e: file:///home/runner/work/MemoryLog/MemoryLog/app/src/main/java/com/kkubunge/memorylog/ui/MainActivity.kt:115:16 New inference error [NewConstraintError at Incorporate TypeVariable(K) == java/util/ArrayList<T!>? from Fix variable K from position Fix variable K: ft<T & Any, T?> <!: android/os/Parcelable!].
 FAILURE: Build failed with an exception.
 * What went wrong:
 > A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction
@@ -64,17 +69,18 @@ Daemon will be stopped at the end of the build
 > Task :app:generateDebugResValues FROM-CACHE
 > Task :app:checkDebugAarMetadata
 > Task :app:mapDebugSourceSetPaths
-> Task :app:generateDebugResources
-> Task :app:packageDebugResources
+> Task :app:generateDebugResources FROM-CACHE
+> Task :app:mergeDebugResources FROM-CACHE
+> Task :app:packageDebugResources FROM-CACHE
+> Task :app:parseDebugLocalResources FROM-CACHE
 > Task :app:createDebugCompatibleScreenManifests
 > Task :app:extractDeepLinksDebug FROM-CACHE
-> Task :app:mergeDebugResources
-> Task :app:parseDebugLocalResources
 > Task :app:processDebugMainManifest
 > Task :app:processDebugManifest
 > Task :app:javaPreCompileDebug FROM-CACHE
 > Task :app:preDebugUnitTestBuild UP-TO-DATE
 > Task :app:javaPreCompileDebugUnitTest FROM-CACHE
+> Task :app:processDebugManifestForPackage
 > Task :app:mergeDebugNativeDebugMetadata NO-SOURCE
 > Task :app:mergeDebugShaders
 > Task :app:compileDebugShaders NO-SOURCE
@@ -84,22 +90,28 @@ Daemon will be stopped at the end of the build
 > Task :app:desugarDebugFileDependencies FROM-CACHE
 > Task :app:mergeDebugJniLibFolders
 > Task :app:checkDebugDuplicateClasses
-> Task :app:mergeDebugNativeLibs
-> Task :app:processDebugManifestForPackage
-> Task :app:mergeExtDexDebug
-> Task :app:mergeLibDexDebug
 > Task :app:validateSigningDebug
+> Task :app:mergeDebugNativeLibs
+> Task :app:mergeExtDexDebug FROM-CACHE
+> Task :app:processDebugResources
+> Task :app:mergeLibDexDebug FROM-CACHE
 > Task :app:writeDebugAppMetadata
 
 > Task :app:stripDebugDebugSymbols
 Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so.
 
 > Task :app:writeDebugSigningConfigVersions
-> Task :app:processDebugResources
+
+> Task :app:compileDebugKotlin
+e: The daemon has terminated unexpectedly on startup attempt #1 with error code: 0. The daemon process output:
+    1. Kotlin compile daemon is ready
+e: file:///home/runner/work/MemoryLog/MemoryLog/app/src/main/java/com/kkubunge/memorylog/util/MarkdownParser.kt:62:17 The feature "break continue in inline lambdas" is experimental and should be enabled explicitly
+e: file:///home/runner/work/MemoryLog/MemoryLog/app/src/main/java/com/kkubunge/memorylog/util/MarkdownParser.kt:102:17 The feature "break continue in inline lambdas" is experimental and should be enabled explicitly
+e: file:///home/runner/work/MemoryLog/MemoryLog/app/src/main/java/com/kkubunge/memorylog/util/MarkdownParser.kt:109:17 The feature "break continue in inline lambdas" is experimental and should be enabled explicitly
+e: file:///home/runner/work/MemoryLog/MemoryLog/app/src/main/java/com/kkubunge/memorylog/util/MarkdownParser.kt:116:17 The feature "break continue in inline lambdas" is experimental and should be enabled explicitly
 
 > Task :app:compileDebugKotlin FAILED
-e: file:///home/runner/work/MemoryLog/MemoryLog/app/src/main/java/com/kkubunge/memorylog/ui/MainActivity.kt:115:16 New inference error [NewConstraintError at Incorporate TypeVariable(K) == java/util/ArrayList<T!>? from Fix variable K from position Fix variable K: ft<T & Any, T?> <!: android/os/Parcelable!].
-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/build_apk-1796629121145.json
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/build_apk-1796859802714.json
 
 FAILURE: Build failed with an exception.
 
@@ -308,6 +320,6 @@ Caused by: org.jetbrains.kotlin.gradle.tasks.CompilationErrorException: Compilat
 	... 2 more
 
 
-BUILD FAILED in 1m 58s
-30 actionable tasks: 24 executed, 6 from cache
+BUILD FAILED in 31s
+30 actionable tasks: 18 executed, 12 from cache
 ```
