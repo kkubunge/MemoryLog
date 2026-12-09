@@ -235,6 +235,20 @@ fun MarkdownContent(
 
                     is MarkdownBlock.Table -> {
                         val borderColor = MaterialTheme.colorScheme.outlineVariant
+                        val colWidths = block.headers.indices.map { colIdx ->
+                            val headerLen = block.headers.getOrNull(colIdx)?.length ?: 0
+                            val maxCellLen = block.rows.maxOfOrNull { row ->
+                                row.getOrNull(colIdx)?.replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), " ")?.length ?: 0
+                            } ?: 0
+                            val maxLen = maxOf(headerLen, maxCellLen)
+                            when {
+                                maxLen <= 8 -> 104.dp
+                                maxLen <= 20 -> 148.dp
+                                maxLen <= 45 -> 200.dp
+                                else -> 250.dp
+                            }
+                        }
+                        val totalWidth = colWidths.fold(0.dp) { acc, w -> acc + w }
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -242,22 +256,41 @@ fun MarkdownContent(
                                 .border(1.dp, borderColor, RoundedCornerShape(8.dp)),
                         ) {
                             Row(
-                                modifier = Modifier.background(MaterialTheme.colorScheme.surfaceVariant),
+                                modifier = Modifier
+                                    .width(totalWidth)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant),
                             ) {
-                                block.headers.forEach { header ->
-                                    Text(
-                                        text = header,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold,
+                                block.headers.forEachIndexed { idx, header ->
+                                    MarkdownInlineText(
+                                        rawText = header,
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            color = onSurface,
+                                        ),
+                                        linkColor = primaryColor,
+                                        inlineCodeBg = codeBg,
+                                        onOpenUrl = onOpenUrl,
                                         modifier = Modifier
-                                            .width(120.dp)
+                                            .width(colWidths[idx])
                                             .padding(horizontal = 10.dp, vertical = 8.dp),
                                     )
                                 }
                             }
-                            block.rows.forEach { row ->
-                                HorizontalDivider(color = borderColor)
-                                Row {
+                            block.rows.forEachIndexed { rowIdx, row ->
+                                HorizontalDivider(
+                                    modifier = Modifier.width(totalWidth),
+                                    color = borderColor,
+                                )
+                                val rowBg = if (rowIdx % 2 == 1) {
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)
+                                } else {
+                                    Color.Transparent
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .width(totalWidth)
+                                        .background(rowBg),
+                                ) {
                                     block.headers.indices.forEach { idx ->
                                         val cell = row.getOrNull(idx).orEmpty()
                                         MarkdownInlineText(
@@ -267,7 +300,7 @@ fun MarkdownContent(
                                             inlineCodeBg = codeBg,
                                             onOpenUrl = onOpenUrl,
                                             modifier = Modifier
-                                                .width(120.dp)
+                                                .width(colWidths[idx])
                                                 .padding(horizontal = 10.dp, vertical = 8.dp),
                                         )
                                     }

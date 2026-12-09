@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.kkubunge.memorylog.data.MemoryLogRepository
 import com.kkubunge.memorylog.model.CategoryDefaults
+import com.kkubunge.memorylog.model.MemoFormat
 import com.kkubunge.memorylog.model.MemoItem
 import com.kkubunge.memorylog.ui.detail.MemoDetailScreen
 import com.kkubunge.memorylog.ui.editor.MemoEditorScreen
@@ -207,6 +208,20 @@ fun MemoryLogApp(
                                         .onFailure { err -> showMessage(err.message ?: "저장 실패") }
                                 }
                             },
+                            onToggleFormat = { target ->
+                                val nextFormat = if (MemoFormat.fromCode(target.format) == MemoFormat.MARKDOWN) {
+                                    MemoFormat.TEXT
+                                } else {
+                                    MemoFormat.MARKDOWN
+                                }
+                                scope.launch {
+                                    repository.updateFormat(target, nextFormat).onSuccess {
+                                        showMessage("포맷을 '${nextFormat.label}'(으)로 변경했습니다.")
+                                    }.onFailure { err ->
+                                        showMessage(err.message ?: "포맷 변경 실패")
+                                    }
+                                }
+                            },
                             onChangeCategory = { target, newCat ->
                                 scope.launch {
                                     repository.updateCategory(target, newCat).onSuccess {
@@ -263,7 +278,7 @@ fun MemoryLogApp(
                             repository = repository,
                             onRefresh = {
                                 scope.launch {
-                                    repository.syncNow().onFailure { err ->
+                                    repository.syncNow(forceRefresh = true).onFailure { err ->
                                         showMessage(err.message ?: "동기화 실패")
                                     }
                                 }

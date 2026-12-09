@@ -62,4 +62,35 @@ class MarkdownParserTest {
         val preview = MarkdownParser.toPlainPreview(md)
         assertEquals("회의록\n중요 내용과 구글", preview)
     }
+
+    @Test
+    fun `parse multi-table markdown document with br and inline code`() {
+        val doc = """
+            # VideoPlayer (설정 ⚙️)
+            
+            | 옵션 | 설명 | 추천 |
+            | --- | --- | --- |
+            | AI 자동 번역 | 설명<br>• 항목 | 켜짐 |
+            
+            ---
+            
+            # VideoDownloader
+            
+            | 앱 | 커밋 | 상태 | 릴리스 |
+            | --- | --- | --- | --- |
+            | VideoDownloader | `9be58e3` | `success` | `v1.0.22` |
+        """.trimIndent()
+
+        val blocks = MarkdownParser.parseBlocks(doc)
+        assertEquals(5, blocks.size)
+        assertTrue(blocks[0] is MarkdownBlock.Heading)
+        val t1 = blocks[1] as MarkdownBlock.Table
+        assertEquals(3, t1.headers.size)
+        assertEquals(1, t1.rows.size)
+        assertTrue(blocks[2] is MarkdownBlock.Divider)
+        assertTrue(blocks[3] is MarkdownBlock.Heading)
+        val t2 = blocks[4] as MarkdownBlock.Table
+        assertEquals(4, t2.headers.size)
+        assertEquals(1, t2.rows.size)
+    }
 }

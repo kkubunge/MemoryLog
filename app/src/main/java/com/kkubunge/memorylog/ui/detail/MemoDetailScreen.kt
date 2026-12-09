@@ -98,6 +98,7 @@ fun MemoDetailScreen(
     onEdit: (MemoItem) -> Unit,
     onTogglePin: (MemoItem) -> Unit,
     onUpdateContent: (MemoItem, String) -> Unit,
+    onToggleFormat: (MemoItem) -> Unit,
     onChangeCategory: (MemoItem, String) -> Unit,
     onDeleted: () -> Unit,
     onShowMessage: (String) -> Unit,
@@ -222,19 +223,26 @@ fun MemoDetailScreen(
                     }
                 }
 
-                if (isMarkdown) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        shape = RoundedCornerShape(8.dp),
-                    ) {
-                        Text(
-                            text = "MD",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                        )
-                    }
+                Surface(
+                    color = if (isMarkdown) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant
+                    },
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.clickable { onToggleFormat(memo) },
+                ) {
+                    Text(
+                        text = if (isMarkdown) "포맷: 마크다운 (전환)" else "포맷: 일반 텍스트 (전환)",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isMarkdown) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                    )
                 }
             }
 

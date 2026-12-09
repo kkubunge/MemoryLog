@@ -112,7 +112,7 @@ class MemoryLogRepository(
         }
     }
 
-    suspend fun syncNow(): Result<Int> = withContext(Dispatchers.IO) {
+    suspend fun syncNow(forceRefresh: Boolean = false): Result<Int> = withContext(Dispatchers.IO) {
         val currentSettings = _settings.value
         if (currentSettings.token.isBlank() || currentSettings.repo.isBlank()) {
             _syncStatus.value = SyncStatus.NeedsConfig
@@ -163,7 +163,7 @@ class MemoryLogRepository(
                     val memoId = path.removePrefix("memos/").removeSuffix(".json")
                     remoteIds += memoId
                     val existing = localById[memoId]
-                    if (existing == null || existing.remoteSha != sha) {
+                    if (forceRefresh || existing == null || existing.remoteSha != sha) {
                         toDownload += memoId to sha
                     }
                 }
@@ -406,6 +406,21 @@ class MemoryLogRepository(
         )
     }
 
+    suspend fun updateFormat(memo: MemoItem, newFormat: MemoFormat): Result<MemoItem> {
+        return saveMemo(
+            existingMemo = memo,
+            title = memo.title,
+            content = memo.content,
+            format = newFormat.code,
+            category = memo.category,
+            tags = memo.tags,
+            pinned = memo.pinned,
+            keptImages = memo.images,
+            newAttachments = emptyList(),
+            removedImages = emptyList(),
+        )
+    }
+
     suspend fun deleteMemo(memo: MemoItem): Result<Unit> = withContext(Dispatchers.IO) {
         val existingEntry = _entries.value.firstOrNull { it.memo.id == memo.id }
         commitEntries(_entries.value.filterNot { it.memo.id == memo.id })
@@ -536,10 +551,24 @@ class MemoryLogRepository(
     }
 
     private fun loadCachedEntries(): List<CachedMemoEntry> {
-        if (!cacheFile.exists()) return emptyList()
-        return runCatching {
-            json.decodeFromString<List<CachedMemoEntry>>(cacheFile.readText(Charsets.UTF_8))
-        }.getOrDefault(emptyList())
+        val savedVersion = prefs.getInt(KEY_CACHE_SCHEMA_VERSION, 1)
+        val entries = if (cacheFile.exists()) {
+            runCatching {
+                json.decodeFromString<List<CachedMemoEntry>>(cacheFile.readText(Charsets.UTF_8))
+            }.getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+
+        if (savedVersion < CACHE_SCHEMA_VERSION) {
+            // 스키마 변경 시 이전 캐시 SHA를 초기화해 다음 동기화에서 최신 필드(format, category 등)를 다시 내려받도록 한다.
+            val migrated = entries.map { entry ->
+                if (entry.pendingUpload) entry else entry.copy(remoteSha = "")
+            }
+            prefs.edit().putInt(KEY_CACHE_SCHEMA_VERSION, CACHE_SCHEMA_VERSION).apply()
+            return migrated
+        }
+        return entries
     }
 
     private fun loadSettings(): SyncSettings {
@@ -569,6 +598,8 @@ class MemoryLogRepository(
     }
 
     companion object {
+        private const val CACHE_SCHEMA_VERSION = 2
+        private const val KEY_CACHE_SCHEMA_VERSION = "cache_schema_version"
         private const val KEY_SETTINGS_JSON = "sync_settings_json"
         private const val KEY_LAST_SYNCED_AT = "last_synced_at"
     }
