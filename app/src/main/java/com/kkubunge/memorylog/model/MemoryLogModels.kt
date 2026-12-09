@@ -12,11 +12,24 @@ data class MemoImageRef(
     val sha: String = "",
 )
 
+enum class MemoFormat(val code: String, val label: String) {
+    TEXT("TEXT", "일반 텍스트"),
+    MARKDOWN("MARKDOWN", "마크다운"),
+    ;
+
+    companion object {
+        fun fromCode(code: String?): MemoFormat {
+            return if (code.equals(MARKDOWN.code, ignoreCase = true)) MARKDOWN else TEXT
+        }
+    }
+}
+
 @Serializable
 data class MemoItem(
     val id: String,
     val title: String = "",
     val content: String = "",
+    val format: String = MemoFormat.TEXT.code,
     val category: String = "",
     val deviceName: String = "Android",
     val deviceType: String = "MOBILE",

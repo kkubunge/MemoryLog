@@ -100,15 +100,48 @@
               <select id="categorySelect" class="category-select"></select>
             </label>
             <button id="addCategoryBtn" class="btn btn-outline btn-sm" type="button">+ 새 카테고리</button>
+
+            <label class="category-select-label">
+              <span>포맷</span>
+              <select id="formatSelect" class="category-select">
+                <option value="TEXT">일반 텍스트</option>
+                <option value="MARKDOWN">마크다운 (MD)</option>
+              </select>
+            </label>
+
+            <div id="mdModeGroup" class="md-mode-group hidden">
+              <button class="chip active" data-md-mode="edit" type="button">편집</button>
+              <button class="chip" data-md-mode="split" type="button">분할</button>
+              <button class="chip" data-md-mode="preview" type="button">미리보기</button>
+            </div>
+          </div>
+
+          <div id="mdToolbar" class="md-toolbar hidden">
+            <button type="button" class="btn btn-outline btn-sm" data-md-action="h1">H1</button>
+            <button type="button" class="btn btn-outline btn-sm" data-md-action="h2">H2</button>
+            <button type="button" class="btn btn-outline btn-sm" data-md-action="bold"><strong>B</strong></button>
+            <button type="button" class="btn btn-outline btn-sm" data-md-action="italic"><em>I</em></button>
+            <button type="button" class="btn btn-outline btn-sm" data-md-action="strike"><s>S</s></button>
+            <button type="button" class="btn btn-outline btn-sm" data-md-action="bullet">목록</button>
+            <button type="button" class="btn btn-outline btn-sm" data-md-action="check">체크</button>
+            <button type="button" class="btn btn-outline btn-sm" data-md-action="quote">인용</button>
+            <button type="button" class="btn btn-outline btn-sm" data-md-action="code">코드</button>
+            <button type="button" class="btn btn-outline btn-sm" data-md-action="codeblock">코드블록</button>
+            <button type="button" class="btn btn-outline btn-sm" data-md-action="table">표</button>
+            <button type="button" class="btn btn-outline btn-sm" data-md-action="link">링크</button>
+            <button type="button" class="btn btn-outline btn-sm" data-md-action="hr">선</button>
           </div>
 
           <input id="titleInput" class="title-input" type="text" placeholder="제목 (선택)" />
 
-          <textarea
-            id="contentInput"
-            class="content-input"
-            placeholder="여기에 메모를 입력하거나, Ctrl+V로 이미지(스크린샷)를 바로 붙여넣으세요..."
-          ></textarea>
+          <div id="editorBodyWrap" class="editor-body-wrap">
+            <textarea
+              id="contentInput"
+              class="content-input"
+              placeholder="여기에 메모를 입력하거나, Ctrl+V로 이미지(스크린샷)를 바로 붙여넣으세요..."
+            ></textarea>
+            <div id="mdPreview" class="md-preview hidden"></div>
+          </div>
 
           <div class="tags-row">
             <input id="tagsInput" class="tags-input" type="text" placeholder="태그 (쉼표로 구분: 예) 업무, 참고)" />

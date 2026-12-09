@@ -76,9 +76,12 @@ import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.kkubunge.memorylog.data.MemoryLogRepository
 import com.kkubunge.memorylog.model.CategoryDefaults
+import com.kkubunge.memorylog.model.MemoFormat
 import com.kkubunge.memorylog.model.MemoImageRef
 import com.kkubunge.memorylog.model.MemoItem
+import com.kkubunge.memorylog.ui.components.MarkdownContent
 import com.kkubunge.memorylog.ui.feed.copyToClipboard
+import com.kkubunge.memorylog.util.MarkdownParser
 import kotlinx.coroutines.launch
 import java.io.File
 import java.text.SimpleDateFormat
@@ -94,12 +97,15 @@ fun MemoDetailScreen(
     onBack: () -> Unit,
     onEdit: (MemoItem) -> Unit,
     onTogglePin: (MemoItem) -> Unit,
+    onUpdateContent: (MemoItem, String) -> Unit,
     onChangeCategory: (MemoItem, String) -> Unit,
     onDeleted: () -> Unit,
     onShowMessage: (String) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val isMarkdown = MemoFormat.fromCode(memo.format) == MemoFormat.MARKDOWN
+    var showRawMarkdown by remember(memo.id) { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showCategoryDialog by remember { mutableStateOf(false) }
     var customCategoryInput by remember { mutableStateOf("") }
@@ -184,30 +190,65 @@ fun MemoDetailScreen(
                 )
             }
 
-            Surface(
-                color = MaterialTheme.colorScheme.tertiaryContainer,
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.clickable {
-                    customCategoryInput = ""
-                    showCategoryDialog = true
-                },
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                Surface(
+                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.clickable {
+                        customCategoryInput = ""
+                        showCategoryDialog = true
+                    },
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Folder,
-                        contentDescription = null,
-                        modifier = Modifier.size(15.dp),
-                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Folder,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp),
+                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                        )
+                        Text(
+                            text = "카테고리: ${CategoryDefaults.displayName(memo.category)} (변경)",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        )
+                    }
+                }
+
+                if (isMarkdown) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = RoundedCornerShape(8.dp),
+                    ) {
+                        Text(
+                            text = "MD",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                        )
+                    }
+                }
+            }
+
+            if (isMarkdown) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = !showRawMarkdown,
+                        onClick = { showRawMarkdown = false },
+                        label = { Text("렌더링 보기") },
                     )
-                    Text(
-                        text = "카테고리: ${CategoryDefaults.displayName(memo.category)} (변경)",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    FilterChip(
+                        selected = showRawMarkdown,
+                        onClick = { showRawMarkdown = true },
+                        label = { Text("원문 보기") },
                     )
                 }
             }
@@ -225,14 +266,36 @@ fun MemoDetailScreen(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),
                 ) {
-                    SelectionContainer {
-                        Text(
-                            text = memo.content,
-                            style = MaterialTheme.typography.bodyLarge,
+                    if (isMarkdown && !showRawMarkdown) {
+                        MarkdownContent(
+                            markdown = memo.content,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(16.dp),
+                            onToggleChecklist = { lineIdx ->
+                                val updated = MarkdownParser.toggleChecklistLine(memo.content, lineIdx)
+                                if (updated != memo.content) {
+                                    onUpdateContent(memo, updated)
+                                }
+                            },
+                            onOpenUrl = { url ->
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                }.onFailure {
+                                    onShowMessage("링크를 열 수 없습니다.")
+                                }
+                            },
                         )
+                    } else {
+                        SelectionContainer {
+                            Text(
+                                text = memo.content,
+                                style = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                            )
+                        }
                     }
                 }
             }

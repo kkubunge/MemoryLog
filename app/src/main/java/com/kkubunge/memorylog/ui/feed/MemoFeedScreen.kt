@@ -74,12 +74,14 @@ import com.kkubunge.memorylog.data.MemoryLogRepository
 import com.kkubunge.memorylog.model.CategoryDefaults
 import com.kkubunge.memorylog.model.DeviceFilter
 import com.kkubunge.memorylog.model.MemoFilterLogic
+import com.kkubunge.memorylog.model.MemoFormat
 import com.kkubunge.memorylog.model.MemoImageRef
 import com.kkubunge.memorylog.model.MemoItem
 import com.kkubunge.memorylog.model.SyncStatus
 import com.kkubunge.memorylog.ui.components.UpdateBannerCard
 import com.kkubunge.memorylog.update.RemoteVersionInfo
 import com.kkubunge.memorylog.update.UpdateUiState
+import com.kkubunge.memorylog.util.MarkdownParser
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -535,6 +537,21 @@ private fun MemoCard(
                         }
                     }
 
+                    if (MemoFormat.fromCode(memo.format) == MemoFormat.MARKDOWN) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            shape = RoundedCornerShape(8.dp),
+                        ) {
+                            Text(
+                                text = "MD",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
+
                     if (memo.category.isNotBlank()) {
                         Surface(
                             color = MaterialTheme.colorScheme.tertiaryContainer,
@@ -589,8 +606,13 @@ private fun MemoCard(
             }
 
             if (memo.content.isNotBlank()) {
+                val previewText = if (MemoFormat.fromCode(memo.format) == MemoFormat.MARKDOWN) {
+                    MarkdownParser.toPlainPreview(memo.content)
+                } else {
+                    memo.content
+                }
                 Text(
-                    text = memo.content,
+                    text = previewText,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
                     maxLines = 5,

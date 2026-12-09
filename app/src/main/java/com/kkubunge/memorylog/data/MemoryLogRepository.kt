@@ -9,6 +9,7 @@ import android.provider.MediaStore
 import com.kkubunge.memorylog.BuildConfig
 import com.kkubunge.memorylog.model.CachedMemoEntry
 import com.kkubunge.memorylog.model.MemoFilterLogic
+import com.kkubunge.memorylog.model.MemoFormat
 import com.kkubunge.memorylog.model.MemoImageRef
 import com.kkubunge.memorylog.model.MemoItem
 import com.kkubunge.memorylog.model.SyncSettings
@@ -238,6 +239,7 @@ class MemoryLogRepository(
         existingMemo: MemoItem?,
         title: String,
         content: String,
+        format: String = MemoFormat.TEXT.code,
         category: String = "",
         tags: List<String>,
         pinned: Boolean,
@@ -270,6 +272,7 @@ class MemoryLogRepository(
             id = memoId,
             title = title.trim(),
             content = content.trim(),
+            format = MemoFormat.fromCode(format).code,
             category = category.trim(),
             deviceName = existingMemo?.deviceName?.takeIf { existingMemo.deviceType != "MOBILE" }
                 ?: currentSettings.deviceName.ifBlank { defaultDeviceName() },
@@ -363,6 +366,7 @@ class MemoryLogRepository(
             existingMemo = memo,
             title = memo.title,
             content = memo.content,
+            format = memo.format,
             category = memo.category,
             tags = memo.tags,
             pinned = !memo.pinned,
@@ -377,7 +381,23 @@ class MemoryLogRepository(
             existingMemo = memo,
             title = memo.title,
             content = memo.content,
+            format = memo.format,
             category = newCategory.trim(),
+            tags = memo.tags,
+            pinned = memo.pinned,
+            keptImages = memo.images,
+            newAttachments = emptyList(),
+            removedImages = emptyList(),
+        )
+    }
+
+    suspend fun updateContentOnly(memo: MemoItem, newContent: String): Result<MemoItem> {
+        return saveMemo(
+            existingMemo = memo,
+            title = memo.title,
+            content = newContent,
+            format = memo.format,
+            category = memo.category,
             tags = memo.tags,
             pinned = memo.pinned,
             keptImages = memo.images,

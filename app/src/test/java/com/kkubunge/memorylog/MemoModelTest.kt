@@ -3,6 +3,7 @@ package com.kkubunge.memorylog
 import com.kkubunge.memorylog.model.CategoryDefaults
 import com.kkubunge.memorylog.model.DeviceFilter
 import com.kkubunge.memorylog.model.MemoFilterLogic
+import com.kkubunge.memorylog.model.MemoFormat
 import com.kkubunge.memorylog.model.MemoImageRef
 import com.kkubunge.memorylog.model.MemoItem
 import kotlinx.serialization.encodeToString
@@ -49,7 +50,16 @@ class MemoModelTest {
         val legacyJson = """{"id":"old_1","title":"기존 메모","content":"본문"}"""
         val decoded = json.decodeFromString<MemoItem>(legacyJson)
         assertEquals("", decoded.category)
+        assertEquals(MemoFormat.TEXT.code, decoded.format)
+        assertEquals(MemoFormat.TEXT, MemoFormat.fromCode(decoded.format))
         assertEquals(CategoryDefaults.UNCATEGORIZED, CategoryDefaults.displayName(decoded.category))
+    }
+
+    @Test
+    fun `markdown format roundtrip works`() {
+        val memo = MemoItem(id = "md_1", title = "MD", content = "# Hello", format = MemoFormat.MARKDOWN.code)
+        val decoded = json.decodeFromString<MemoItem>(json.encodeToString(memo))
+        assertEquals(MemoFormat.MARKDOWN, MemoFormat.fromCode(decoded.format))
     }
 
     @Test

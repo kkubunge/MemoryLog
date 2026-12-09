@@ -201,6 +201,12 @@ fun MemoryLogApp(
                             onTogglePin = { target ->
                                 scope.launch { repository.togglePin(target) }
                             },
+                            onUpdateContent = { target, updatedContent ->
+                                scope.launch {
+                                    repository.updateContentOnly(target, updatedContent)
+                                        .onFailure { err -> showMessage(err.message ?: "저장 실패") }
+                                }
+                            },
                             onChangeCategory = { target, newCat ->
                                 scope.launch {
                                     repository.updateCategory(target, newCat).onSuccess {

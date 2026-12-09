@@ -31,6 +31,11 @@
     deleteMemoBtn: document.getElementById("deleteMemoBtn"),
     categorySelect: document.getElementById("categorySelect"),
     addCategoryBtn: document.getElementById("addCategoryBtn"),
+    formatSelect: document.getElementById("formatSelect"),
+    mdModeGroup: document.getElementById("mdModeGroup"),
+    mdToolbar: document.getElementById("mdToolbar"),
+    editorBodyWrap: document.getElementById("editorBodyWrap"),
+    mdPreview: document.getElementById("mdPreview"),
     titleInput: document.getElementById("titleInput"),
     contentInput: document.getElementById("contentInput"),
     tagsInput: document.getElementById("tagsInput"),
@@ -229,6 +234,7 @@
     selectedCategory: null, // null = 전체, "" = 미분류, string = 해당 카테고리
     groupByCategory: false,
     customCategories: [],
+    mdMode: "split",
     selectedTag: null,
     searchQuery: "",
     keptImages: [],
@@ -595,8 +601,12 @@
       item.className = `memo-item ${state.selectedMemoId === memo.id ? "selected" : ""}`;
       const devIcon = (memo.deviceType || "").toUpperCase() === "PC" ? "💻" : "📱";
       const pinMark = memo.pinned ? "📌 " : "";
+      const mdBadge = (memo.format || "TEXT").toUpperCase() === "MARKDOWN" ? `<span class="md-badge">MD</span>` : "";
       const catBadge = memo.category ? `<span class="cat-badge">${escapeHtml(memo.category)}</span>` : "";
       const imgCount = memo.images?.length ? ` · 🖼 ${memo.images.length}` : "";
+      const previewSource = (memo.format || "TEXT").toUpperCase() === "MARKDOWN"
+        ? stripMarkdownPreview(memo.content || "")
+        : (memo.content || "");
       const timeStr = new Date(memo.updatedAt || memo.createdAt || Date.now()).toLocaleString("ko-KR", {
         month: "2-digit",
         day: "2-digit",
@@ -606,11 +616,11 @@
 
       item.innerHTML = `
         <div class="memo-item-top">
-          <span>${pinMark}${devIcon} ${escapeHtml(memo.deviceName || memo.deviceType || "Device")}${catBadge}${imgCount}</span>
+          <span>${pinMark}${devIcon} ${escapeHtml(memo.deviceName || memo.deviceType || "Device")}${mdBadge}${catBadge}${imgCount}</span>
           <span>${timeStr}</span>
         </div>
         <div class="memo-item-title">${escapeHtml(memo.title || "(제목 없음)")}</div>
-        <div class="memo-item-preview">${escapeHtml(memo.content || "")}</div>
+        <div class="memo-item-preview">${escapeHtml(previewSource)}</div>
       `;
       item.onclick = () => loadMemoIntoEditor(memo);
       els.memoList.appendChild(item);
@@ -655,6 +665,7 @@
       els.memoDeviceBadge.textContent = `💻 ${state.settings.deviceName || "내 PC"}`;
       els.memoTimeText.textContent = "새 메모 작성";
       renderCategorySelect(state.selectedCategory || "");
+      els.formatSelect.value = "TEXT";
       els.titleInput.value = "";
       els.contentInput.value = "";
       els.tagsInput.value = "";
@@ -669,12 +680,14 @@
       els.memoDeviceBadge.textContent = `${devIcon} ${memo.deviceName || memo.deviceType}`;
       els.memoTimeText.textContent = new Date(memo.updatedAt || memo.createdAt).toLocaleString("ko-KR");
       renderCategorySelect(memo.category || "");
+      els.formatSelect.value = (memo.format || "TEXT").toUpperCase() === "MARKDOWN" ? "MARKDOWN" : "TEXT";
       els.titleInput.value = memo.title || "";
       els.contentInput.value = memo.content || "";
       els.tagsInput.value = (memo.tags || []).join(", ");
       els.pinnedInput.checked = Boolean(memo.pinned);
       els.deleteMemoBtn.classList.remove("hidden");
     }
+    syncMarkdownEditorUi();
     renderMemoList();
     renderEditorImages();
   }
@@ -785,6 +798,7 @@
         id: memoId,
         title,
         content,
+        format: els.formatSelect.value === "MARKDOWN" ? "MARKDOWN" : "TEXT",
         category: (els.categorySelect.value || "").trim(),
         deviceName: existing ? existing.deviceName : state.settings.deviceName || "내 PC",
         deviceType: existing ? existing.deviceType : "PC",
@@ -884,6 +898,228 @@
       .replace(/"/g, "&quot;");
   }
 
+  function stripMarkdownPreview(md) {
+    return String(md || "")
+      .replace(/\r\n/g, "\n")
+      .replace(/```[\s\S]*?```/g, "[코드 블록]")
+      .replace(/\[([^\]]+)\]\(([^)]+)\)/g, "$1")
+      .replace(/^#{1,6}\s+/gm, "")
+      .replace(/^>\s?/gm, "")
+      .replace(/^[-*]\s+\[[ xX]\]\s*/gm, "☑ ")
+      .replace(/\*\*([^*]+)\*\*/g, "$1")
+      .replace(/~~([^~]+)~~/g, "$1")
+      .replace(/`/g, "")
+      .trim();
+  }
+
+  function renderInlineMarkdown(raw) {
+    let out = escapeHtml(raw);
+    out = out.replace(/`([^`]+)`/g, (_, code) => `<code>${code}</code>`);
+    out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (_, label, url) => {
+      return `<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+    });
+    out = out.replace(/(^|[^"'>])(https?:\/\/[^\s<]+)/g, (_, lead, url) => {
+      return `${lead}<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`;
+    });
+    out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    out = out.replace(/~~([^~]+)~~/g, "<del>$1</del>");
+    out = out.replace(/\*([^*\n]+)\*/g, "<em>$1</em>");
+    return out;
+  }
+
+  function renderMarkdownHtml(markdown) {
+    const lines = String(markdown || "").replace(/\r\n/g, "\n").split("\n");
+    const html = [];
+    let i = 0;
+
+    while (i < lines.length) {
+      const line = lines[i];
+      const trimmed = line.trim();
+      if (!trimmed) {
+        i++;
+        continue;
+      }
+
+      if (trimmed.startsWith("```")) {
+        const codeLines = [];
+        i++;
+        while (i < lines.length && !lines[i].trim().startsWith("```")) {
+          codeLines.push(escapeHtml(lines[i]));
+          i++;
+        }
+        if (i < lines.length) i++;
+        html.push(`<pre><code>${codeLines.join("\n")}</code></pre>`);
+        continue;
+      }
+
+      if (/^([-*_])\1{2,}\s*$/.test(trimmed)) {
+        html.push("<hr />");
+        i++;
+        continue;
+      }
+
+      const hMatch = trimmed.match(/^(#{1,3})\s+(.+)$/);
+      if (hMatch) {
+        const lvl = hMatch[1].length;
+        html.push(`<h${lvl}>${renderInlineMarkdown(hMatch[2])}</h${lvl}>`);
+        i++;
+        continue;
+      }
+
+      if (trimmed.includes("|") && i + 1 < lines.length && /^\|?(\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?$/.test(lines[i + 1].trim())) {
+        const parseRow = (r) => r.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
+        const headers = parseRow(trimmed);
+        i += 2;
+        const rows = [];
+        while (i < lines.length && lines[i].trim().includes("|")) {
+          rows.push(parseRow(lines[i]));
+          i++;
+        }
+        const ths = headers.map((h) => `<th>${renderInlineMarkdown(h)}</th>`).join("");
+        const trs = rows
+          .map((r) => `<tr>${headers.map((_, idx) => `<td>${renderInlineMarkdown(r[idx] || "")}</td>`).join("")}</tr>`)
+          .join("");
+        html.push(`<table><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table>`);
+        continue;
+      }
+
+      if (trimmed.startsWith(">")) {
+        const qLines = [];
+        while (i < lines.length && lines[i].trim().startsWith(">")) {
+          qLines.push(renderInlineMarkdown(lines[i].trim().replace(/^>\s?/, "")));
+          i++;
+        }
+        html.push(`<blockquote>${qLines.join("<br />")}</blockquote>`);
+        continue;
+      }
+
+      if (/^[-*]\s+\[([ xX])\]\s*(.*)$/.test(trimmed) || /^[-*+]\s+(.+)$/.test(trimmed)) {
+        const items = [];
+        while (i < lines.length) {
+          const t = lines[i].trim();
+          const cm = t.match(/^[-*]\s+\[([ xX])\]\s*(.*)$/);
+          if (cm) {
+            const done = cm[1].toLowerCase() === "x";
+            items.push(
+              `<li class="md-check-item ${done ? "done" : ""}"><input type="checkbox" data-line="${i}" ${done ? "checked" : ""} /><span>${renderInlineMarkdown(cm[2])}</span></li>`
+            );
+            i++;
+            continue;
+          }
+          const bm = t.match(/^[-*+]\s+(.+)$/);
+          if (bm) {
+            items.push(`<li>${renderInlineMarkdown(bm[1])}</li>`);
+            i++;
+            continue;
+          }
+          break;
+        }
+        html.push(`<ul>${items.join("")}</ul>`);
+        continue;
+      }
+
+      if (/^\d+\.\s+(.+)$/.test(trimmed)) {
+        const items = [];
+        while (i < lines.length) {
+          const nm = lines[i].trim().match(/^\d+\.\s+(.+)$/);
+          if (!nm) break;
+          items.push(`<li>${renderInlineMarkdown(nm[1])}</li>`);
+          i++;
+        }
+        html.push(`<ol>${items.join("")}</ol>`);
+        continue;
+      }
+
+      const pLines = [];
+      while (i < lines.length) {
+        const cur = lines[i].trim();
+        if (!cur || cur.startsWith("```") || cur.startsWith(">") || /^#{1,3}\s+/.test(cur) || /^[-*+]\s+/.test(cur) || /^\d+\.\s+/.test(cur) || /^([-*_])\1{2,}\s*$/.test(cur)) {
+          break;
+        }
+        pLines.push(renderInlineMarkdown(lines[i]));
+        i++;
+      }
+      html.push(`<p>${pLines.join("<br />")}</p>`);
+    }
+
+    return html.join("") || `<p class="muted">(미리보기 내용이 없습니다)</p>`;
+  }
+
+  function updateMarkdownPreview() {
+    if (els.formatSelect.value !== "MARKDOWN") return;
+    els.mdPreview.innerHTML = renderMarkdownHtml(els.contentInput.value);
+    els.mdPreview.querySelectorAll('input[type="checkbox"][data-line]').forEach((cb) => {
+      cb.onchange = () => {
+        const lineIdx = Number(cb.dataset.line);
+        const lines = els.contentInput.value.replace(/\r\n/g, "\n").split("\n");
+        if (lineIdx >= 0 && lineIdx < lines.length) {
+          lines[lineIdx] = cb.checked
+            ? lines[lineIdx].replace("[ ]", "[x]")
+            : lines[lineIdx].replace(/\[[xX]\]/, "[ ]");
+          els.contentInput.value = lines.join("\n");
+          updateMarkdownPreview();
+        }
+      };
+    });
+  }
+
+  function syncMarkdownEditorUi() {
+    const isMd = els.formatSelect.value === "MARKDOWN";
+    els.mdModeGroup.classList.toggle("hidden", !isMd);
+    els.mdToolbar.classList.toggle("hidden", !isMd || state.mdMode === "preview");
+    els.editorBodyWrap.classList.toggle("split", isMd && state.mdMode === "split");
+
+    if (!isMd) {
+      els.contentInput.classList.remove("hidden");
+      els.mdPreview.classList.add("hidden");
+      els.contentInput.placeholder = "여기에 메모를 입력하거나, Ctrl+V로 이미지(스크린샷)를 바로 붙여넣으세요...";
+      return;
+    }
+
+    els.contentInput.placeholder = "# 제목, **굵게**, - [ ] 체크리스트, ```코드``` 형식으로 작성하세요...";
+    els.contentInput.classList.toggle("hidden", state.mdMode === "preview");
+    els.mdPreview.classList.toggle("hidden", state.mdMode === "edit");
+    updateMarkdownPreview();
+  }
+
+  function applyMarkdownToolbarAction(action) {
+    const ta = els.contentInput;
+    const val = ta.value;
+    const start = ta.selectionStart || 0;
+    const end = ta.selectionEnd || 0;
+    const sel = val.slice(start, end);
+
+    const wrap = (pre, suf, ph) => {
+      const inner = sel || ph;
+      ta.value = val.slice(0, start) + pre + inner + suf + val.slice(end);
+      ta.focus();
+      ta.setSelectionRange(start + pre.length, start + pre.length + inner.length);
+    };
+    const prefixLine = (pre) => {
+      const lineStart = val.lastIndexOf("\n", Math.max(0, start - 1)) + 1;
+      ta.value = val.slice(0, lineStart) + pre + val.slice(lineStart);
+      ta.focus();
+      ta.setSelectionRange(start + pre.length, start + pre.length);
+    };
+
+    switch (action) {
+      case "h1": prefixLine("# "); break;
+      case "h2": prefixLine("## "); break;
+      case "bold": wrap("**", "**", "텍스트"); break;
+      case "italic": wrap("*", "*", "텍스트"); break;
+      case "strike": wrap("~~", "~~", "텍스트"); break;
+      case "bullet": prefixLine("- "); break;
+      case "check": prefixLine("- [ ] "); break;
+      case "quote": prefixLine("> "); break;
+      case "code": wrap("`", "`", "code"); break;
+      case "codeblock": wrap("\n```\n", "\n```\n", "code"); break;
+      case "table": wrap("\n| 항목 | 내용 |\n| --- | --- |\n| ", " | 값 |\n", "키"); break;
+      case "link": wrap("[", "](https://)", "링크 텍스트"); break;
+      case "hr": prefixLine("\n---\n"); break;
+    }
+    updateMarkdownPreview();
+  }
+
   // 이벤트 바인딩
   els.syncBtn.onclick = () => syncNow(false);
   els.newMemoBtn.onclick = () => loadMemoIntoEditor(null);
@@ -908,6 +1144,22 @@
     }
     renderCategorySelect(trimmed);
   };
+
+  els.formatSelect.onchange = syncMarkdownEditorUi;
+  els.contentInput.addEventListener("input", updateMarkdownPreview);
+
+  els.mdModeGroup.querySelectorAll("[data-md-mode]").forEach((btn) => {
+    btn.onclick = () => {
+      els.mdModeGroup.querySelectorAll("[data-md-mode]").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.mdMode = btn.dataset.mdMode;
+      syncMarkdownEditorUi();
+    };
+  });
+
+  els.mdToolbar.querySelectorAll("[data-md-action]").forEach((btn) => {
+    btn.onclick = () => applyMarkdownToolbarAction(btn.dataset.mdAction);
+  });
 
   els.applyQuickCodeBtn.onclick = () => {
     const decoded = decodeSetupCode(els.cfgQuickCode.value);

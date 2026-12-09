@@ -61,15 +61,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
 import com.kkubunge.memorylog.data.MemoryLogRepository
 import com.kkubunge.memorylog.data.PendingImageAttachment
 import com.kkubunge.memorylog.model.CategoryDefaults
+import com.kkubunge.memorylog.model.MemoFormat
 import com.kkubunge.memorylog.model.MemoImageRef
 import com.kkubunge.memorylog.model.MemoItem
+import com.kkubunge.memorylog.ui.components.MarkdownContent
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -89,9 +93,14 @@ fun MemoEditorScreen(
     val scope = rememberCoroutineScope()
 
     var title by remember(existingMemo) { mutableStateOf(existingMemo?.title.orEmpty()) }
-    var content by remember(existingMemo, initialText) {
-        mutableStateOf(existingMemo?.content ?: initialText)
+    var contentField by remember(existingMemo, initialText) {
+        val initStr = existingMemo?.content ?: initialText
+        mutableStateOf(TextFieldValue(text = initStr, selection = TextRange(initStr.length)))
     }
+    var selectedFormat by remember(existingMemo) {
+        mutableStateOf(MemoFormat.fromCode(existingMemo?.format))
+    }
+    var isPreviewMode by remember(existingMemo) { mutableStateOf(false) }
     var selectedCategory by remember(existingMemo) {
         mutableStateOf(existingMemo?.category?.trim().orEmpty())
     }
@@ -165,7 +174,29 @@ fun MemoEditorScreen(
     }
 
     val canSave = !isSaving && !isProcessingImage &&
-        (content.isNotBlank() || title.isNotBlank() || keptImages.isNotEmpty() || newAttachments.isNotEmpty())
+        (contentField.text.isNotBlank() || title.isNotBlank() || keptImages.isNotEmpty() || newAttachments.isNotEmpty())
+
+    fun wrapSelection(prefix: String, suffix: String, placeholder: String) {
+        val text = contentField.text
+        val start = contentField.selection.min.coerceIn(0, text.length)
+        val end = contentField.selection.max.coerceIn(0, text.length)
+        val selected = if (start < end) text.substring(start, end) else placeholder
+        val replacement = "$prefix$selected$suffix"
+        val newText = text.substring(0, start) + replacement + text.substring(end)
+        val cursorStart = start + prefix.length
+        val cursorEnd = cursorStart + selected.length
+        contentField = TextFieldValue(newText, selection = TextRange(cursorStart, cursorEnd))
+    }
+
+    fun insertLinePrefix(prefix: String) {
+        val text = contentField.text
+        val cursor = contentField.selection.start.coerceIn(0, text.length)
+        val lineStart = text.lastIndexOf('\n', startIndex = (cursor - 1).coerceAtLeast(0)).let {
+            if (it < 0) 0 else it + 1
+        }
+        val newText = text.substring(0, lineStart) + prefix + text.substring(lineStart)
+        contentField = TextFieldValue(newText, selection = TextRange(cursor + prefix.length))
+    }
 
     fun submitSave() {
         if (!canSave) return
@@ -178,7 +209,8 @@ fun MemoEditorScreen(
             repository.saveMemo(
                 existingMemo = existingMemo,
                 title = title,
-                content = content,
+                content = contentField.text,
+                format = selectedFormat.code,
                 category = selectedCategory,
                 tags = parsedTags,
                 pinned = pinned,
@@ -330,6 +362,39 @@ fun MemoEditorScreen(
                 }
             }
 
+            // 포맷 선택 행 (일반 텍스트 / 마크다운)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MemoFormat.entries.forEach { fmt ->
+                    FilterChip(
+                        selected = selectedFormat == fmt,
+                        onClick = {
+                            selectedFormat = fmt
+                            if (fmt == MemoFormat.TEXT) isPreviewMode = false
+                        },
+                        label = { Text(fmt.label) },
+                    )
+                }
+                if (selectedFormat == MemoFormat.MARKDOWN) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    FilterChip(
+                        selected = !isPreviewMode,
+                        onClick = { isPreviewMode = false },
+                        label = { Text("작성") },
+                    )
+                    FilterChip(
+                        selected = isPreviewMode,
+                        onClick = { isPreviewMode = true },
+                        label = { Text("미리보기") },
+                    )
+                }
+            }
+
             OutlinedTextField(
                 value = title,
                 onValueChange = { title = it },
@@ -338,14 +403,63 @@ fun MemoEditorScreen(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            OutlinedTextField(
-                value = content,
-                onValueChange = { content = it },
-                label = { Text("메모 내용") },
-                placeholder = { Text("PC와 폰에서 바로 확인할 메모나 링크, 텍스트를 입력하세요...") },
-                minLines = 7,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            if (selectedFormat == MemoFormat.MARKDOWN && !isPreviewMode) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    val toolbarItems = listOf(
+                        "H1" to { insertLinePrefix("# ") },
+                        "H2" to { insertLinePrefix("## ") },
+                        "굵게" to { wrapSelection("**", "**", "텍스트") },
+                        "기울임" to { wrapSelection("*", "*", "텍스트") },
+                        "취소선" to { wrapSelection("~~", "~~", "텍스트") },
+                        "체크" to { insertLinePrefix("- [ ] ") },
+                        "목록" to { insertLinePrefix("- ") },
+                        "인용" to { insertLinePrefix("> ") },
+                        "코드" to { wrapSelection("`", "`", "code") },
+                        "코드블록" to { wrapSelection("\n```\n", "\n```\n", "code") },
+                        "구분선" to { insertLinePrefix("\n---\n") },
+                    )
+                    toolbarItems.forEach { (label, action) ->
+                        AssistChip(
+                            onClick = action,
+                            label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                        )
+                    }
+                }
+            }
+
+            if (selectedFormat == MemoFormat.MARKDOWN && isPreviewMode) {
+                androidx.compose.material3.ElevatedCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    MarkdownContent(
+                        markdown = contentField.text,
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
+            } else {
+                OutlinedTextField(
+                    value = contentField,
+                    onValueChange = { contentField = it },
+                    label = { Text(if (selectedFormat == MemoFormat.MARKDOWN) "마크다운 내용" else "메모 내용") },
+                    placeholder = {
+                        Text(
+                            if (selectedFormat == MemoFormat.MARKDOWN) {
+                                "# 제목, **굵게**, - [ ] 체크리스트, ```코드``` 형식으로 작성하세요..."
+                            } else {
+                                "PC와 폰에서 바로 확인할 메모나 링크, 텍스트를 입력하세요..."
+                            },
+                        )
+                    },
+                    minLines = 7,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
 
             OutlinedTextField(
                 value = tagsText,
