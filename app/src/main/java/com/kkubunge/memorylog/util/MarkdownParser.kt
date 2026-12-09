@@ -56,8 +56,14 @@ object MarkdownParser {
             }
 
             // 3. 제목 #, ##, ###
-            headingRegex.matchEntire(trimmed)?.let { m ->
-                blocks.add(MarkdownBlock.Heading(level = m.groupValues[1].length, text = m.groupValues[2].trim()))
+            val headingMatch = headingRegex.matchEntire(trimmed)
+            if (headingMatch != null) {
+                blocks.add(
+                    MarkdownBlock.Heading(
+                        level = headingMatch.groupValues[1].length,
+                        text = headingMatch.groupValues[2].trim(),
+                    ),
+                )
                 i++
                 continue
             }
@@ -89,13 +95,14 @@ object MarkdownParser {
             }
 
             // 6. 체크리스트 - [ ] / - [x]
-            checklistRegex.matchEntire(trimmed)?.let { m ->
-                val checked = m.groupValues[1].equals("x", ignoreCase = true)
+            val checkMatch = checklistRegex.matchEntire(trimmed)
+            if (checkMatch != null) {
+                val checked = checkMatch.groupValues[1].equals("x", ignoreCase = true)
                 blocks.add(
                     MarkdownBlock.ChecklistItem(
                         lineIndex = i,
                         checked = checked,
-                        text = m.groupValues[2],
+                        text = checkMatch.groupValues[2],
                     ),
                 )
                 i++
@@ -103,15 +110,22 @@ object MarkdownParser {
             }
 
             // 7. 글머리 목록 - / *
-            bulletRegex.matchEntire(trimmed)?.let { m ->
-                blocks.add(MarkdownBlock.BulletItem(text = m.groupValues[1]))
+            val bulletMatch = bulletRegex.matchEntire(trimmed)
+            if (bulletMatch != null) {
+                blocks.add(MarkdownBlock.BulletItem(text = bulletMatch.groupValues[1]))
                 i++
                 continue
             }
 
             // 8. 번호 목록 1.
-            numberedRegex.matchEntire(trimmed)?.let { m ->
-                blocks.add(MarkdownBlock.NumberedItem(number = m.groupValues[1], text = m.groupValues[2]))
+            val numberedMatch = numberedRegex.matchEntire(trimmed)
+            if (numberedMatch != null) {
+                blocks.add(
+                    MarkdownBlock.NumberedItem(
+                        number = numberedMatch.groupValues[1],
+                        text = numberedMatch.groupValues[2],
+                    ),
+                )
                 i++
                 continue
             }
