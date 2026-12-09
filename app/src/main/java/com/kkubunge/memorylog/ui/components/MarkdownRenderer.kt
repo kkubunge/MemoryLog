@@ -323,11 +323,12 @@ fun buildMarkdownInlineAnnotatedString(
     inlineCodeBg: Color,
     onOpenUrl: (String) -> Unit,
 ): AnnotatedString {
+    val normalizedRaw = raw.replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")
     return buildAnnotatedString {
         var cursor = 0
-        for (match in inlineTokenRegex.findAll(raw)) {
+        for (match in inlineTokenRegex.findAll(normalizedRaw)) {
             if (match.range.first > cursor) {
-                append(raw.substring(cursor, match.range.first))
+                append(normalizedRaw.substring(cursor, match.range.first))
             }
             val token = match.value
             when {
@@ -403,8 +404,8 @@ fun buildMarkdownInlineAnnotatedString(
             }
             cursor = match.range.last + 1
         }
-        if (cursor < raw.length) {
-            append(raw.substring(cursor))
+        if (cursor < normalizedRaw.length) {
+            append(normalizedRaw.substring(cursor))
         }
     }
 }

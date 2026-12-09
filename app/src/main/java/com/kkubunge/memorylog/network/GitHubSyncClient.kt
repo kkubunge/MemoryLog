@@ -121,7 +121,10 @@ class GitHubSyncClient {
     fun fetchTree(repo: String, branch: String, token: String): Result<RemoteTreeSnapshot> = runCatching {
         val normalized = normalizeRepo(repo)
         val refUrl = "https://api.github.com/repos/$normalized/git/ref/heads/${branch.trim()}"
-        val refReq = baseRequest(refUrl, token).get().build()
+        val refReq = baseRequest(refUrl, token)
+            .header("Cache-Control", "no-cache")
+            .get()
+            .build()
 
         val commitSha = client.newCall(refReq).execute().use { resp ->
             if (resp.code == 404 || resp.code == 409) {
@@ -256,6 +259,26 @@ class GitHubSyncClient {
             ?: return@runCatching
 
         val url = "https://api.github.com/repos/$normalized/contents/$encodedPath"
+        val firstRespCode = executeDelete(url, branch, sha, message, token)
+        if (firstRespCode == 404) return@runCatching
+        if (firstRespCode == 409 || firstRespCode == 422) {
+            val freshSha = fetchFileSha(normalized, branch, encodedPath, token) ?: return@runCatching
+            val retryCode = executeDelete(url, branch, freshSha, message, token)
+            if (retryCode == 404 || retryCode in 200..299) return@runCatching
+            throw IllegalStateException(formatHttpError(retryCode, null))
+        }
+        if (firstRespCode !in 200..299) {
+            throw IllegalStateException(formatHttpError(firstRespCode, null))
+        }
+    }
+
+    private fun executeDelete(
+        url: String,
+        branch: String,
+        sha: String,
+        message: String,
+        token: String,
+    ): Int {
         val payload = json.encodeToString(
             DeleteContentRequest(
                 message = message,
@@ -266,12 +289,7 @@ class GitHubSyncClient {
         val req = baseRequest(url, token)
             .delete(payload.toRequestBody(jsonMediaType))
             .build()
-        client.newCall(req).execute().use { resp ->
-            if (resp.code == 404) return@runCatching
-            if (!resp.isSuccessful) {
-                throw IllegalStateException(formatHttpError(resp.code, resp.body?.string()))
-            }
-        }
+        return client.newCall(req).execute().use { it.code }
     }
 
     fun downloadImageBytes(

@@ -282,7 +282,7 @@
       "X-GitHub-Api-Version": "2022-11-28",
       ...(options.headers || {}),
     };
-    const resp = await fetch(url, { ...options, headers });
+    const resp = await fetch(url, { cache: "no-store", ...options, headers });
     if (!resp.ok) {
       let msg = `HTTP ${resp.status}`;
       try {
@@ -328,14 +328,43 @@
   async function deleteRepoFile(path, knownSha, message) {
     const repo = normalizeRepo(state.settings.repo);
     const branch = state.settings.branch.trim() || "main";
-    const sha = knownSha || (await fetchFileSha(repo, branch, path));
+    let sha = knownSha || (await fetchFileSha(repo, branch, path));
     if (!sha) return;
+
     const url = `https://api.github.com/repos/${repo}/contents/${encodePath(path)}`;
-    await ghFetch(url, {
-      method: "DELETE",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message, sha, branch }),
-    });
+    const token = state.settings.token.trim();
+    const sendDelete = (targetSha) =>
+      fetch(url, {
+        method: "DELETE",
+        cache: "no-store",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/vnd.github+json",
+          "X-GitHub-Api-Version": "2022-11-28",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ message, sha: targetSha, branch }),
+      });
+
+    let resp = await sendDelete(sha);
+    if (resp.status === 404) {
+      // 이미 원격에서 삭제된 파일은 성공으로 간주
+      return;
+    }
+    if (resp.status === 409 || resp.status === 422) {
+      const freshSha = await fetchFileSha(repo, branch, path);
+      if (!freshSha) return;
+      resp = await sendDelete(freshSha);
+      if (resp.status === 404) return;
+    }
+    if (!resp.ok) {
+      let msg = `HTTP ${resp.status}`;
+      try {
+        const errJson = await resp.json();
+        if (errJson.message) msg += `: ${errJson.message}`;
+      } catch (_) {}
+      throw new Error(msg);
+    }
   }
 
   async function syncNow(silent = false) {
@@ -835,9 +864,11 @@
 
   async function deleteCurrentMemo() {
     const memo = state.memos.find((m) => m.id === state.selectedMemoId);
-    if (!memo) return;
+    if (!memo || els.deleteMemoBtn.disabled) return;
     if (!confirm("이 메모와 첨부된 이미지를 모두 삭제할까요?")) return;
 
+    els.deleteMemoBtn.disabled = true;
+    els.deleteMemoBtn.textContent = "삭제 중...";
     try {
       for (const img of memo.images || []) {
         await deleteRepoFile(img.path, img.sha, `Delete image ${img.fileName}`).catch(() => {});
@@ -849,6 +880,9 @@
       showToast("메모를 삭제했습니다.");
     } catch (err) {
       showToast(`삭제 실패: ${err.message}`);
+    } finally {
+      els.deleteMemoBtn.disabled = false;
+      els.deleteMemoBtn.textContent = "삭제";
     }
   }
 
@@ -914,6 +948,7 @@
 
   function renderInlineMarkdown(raw) {
     let out = escapeHtml(raw);
+    out = out.replace(/&lt;br\s*\/?&gt;/gi, "<br />");
     out = out.replace(/`([^`]+)`/g, (_, code) => `<code>${code}</code>`);
     out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (_, label, url) => {
       return `<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`;
